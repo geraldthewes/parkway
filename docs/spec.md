@@ -1,0 +1,467 @@
+# Parkway phase 1 implementation spec
+
+| | |
+| --- | --- |
+| Status | Accepted implementation contract |
+| Date | 2026-12-10 |
+| Product language | [GLOSSARY.md](../GLOSSARY.md) |
+| Product draft | [prd.md](prd.md) |
+
+This document is the contract for building Parkway v1. Where it and the PRD disagree, this spec wins. The glossary is the language for the nouns below.
+
+v1 is a local CLI and store for one person on one machine. An agent or a person captures a **Ticket** without leaving the checkout, and later prints a payload another tool can file as an **External ticket**. Parkway does not call that tool.
+
+## Where this spec differs from the PRD
+
+| Topic | This spec |
+| --- | --- |
+| Status | `open`, `in-progress`, `completed`, `closed` |
+| **Repo** record | Id, git URL, and the id counter |
+| **Ticket** file | `issues/<repo>/<id>.md`, with no slug and no worktree field |
+| Git URL | Stored on the **Repo** only |
+| **Branch** | Empty at creation. Set later with `--branch`. Parkway does not create the git branch |
+| `pk promote` | Prints a payload. Does not use the network and does not change the **Ticket** |
+| `pk list` | Requires a **Repo**. `pk repo list` lists **Repos** |
+| Viewers | `pk ui` and `pk web` are out of v1 |
+| `config.toml` | Omitted until a setting exists |
+
+## Runtime
+
+- Module path: `github.com/geraldthewes/parkway`
+- Binary name: `pk`
+- Go 1.27 or newer. As of 2026-12-10 the latest stable release is 1.27.5. Build with the latest stable 1.27 patch at implementation time.
+- `CGO_ENABLED=0`. The index uses `modernc.org/sqlite` v1.64.0 (latest stable tag as of 2026-12-10; take a newer stable tag if one exists when implementing).
+- Frontmatter is YAML via `gopkg.in/yaml.v3` at its latest stable release.
+- The binary makes no network connection. It may run `git` locally to compare remotes during `pk new`.
+
+`go test ./...` and `go vet ./...` pass before the work is called done. Behavior in this document is covered by those tests, using a temporary `PARKWAY_HOME`. Tests do not touch the network or the developer's real home directory.
+
+## Layout
+
+`PARKWAY_HOME` defaults to `~/.parkway`. The process creates the directory on the first write, mode `0700`. Files it writes are mode `0600`.
+
+```text
+$PARKWAY_HOME/
+├── parkway.lock
+├── repos.toml
+├── index.sqlite
+├── issues/
+│   └── jobforge/
+│       └── jobforge-0001.md
+└── templates/
+    └── default.md
+```
+
+There is no `config.toml` in v1.
+
+## Repo registry
+
+`repos.toml` is a TOML array of tables. Ids may contain `.`, which a dotted table name would nest, so the file uses this shape:
+
+```toml
+[[repos]]
+id = "jobforge"
+git_url = "git@github.com:org/jobforge.git"
+next_id = 1
+
+[[repos]]
+id = "JF"
+git_url = "git@github.com:org/auth-service.git"
+next_id = 4
+```
+
+`git_url` is the string the user typed. `next_id` is the next sequence integer to allocate. A new **Repo** starts at `1`. The counter never decreases.
+
+A **Repo** id:
+
+- is case-sensitive (`JF` and `jf` are different ids)
+- is non-empty
+- uses only ASCII letters, digits, `.`, `_`, and `-`
+- starts with a letter or digit
+- does not end with `-`
+
+### URL comparison
+
+The stored spelling is the typed string. Sameness uses a comparison key:
+
+1. Trim leading and trailing whitespace.
+2. If the string has no `://` and matches `[user@]host:path`, rewrite it to `ssh://[user@]host/path`. `git@github.com:org/jobforge.git` becomes `ssh://git@github.com/org/jobforge.git`.
+3. Parse the result as a URL. A string that still has no scheme or host is invalid.
+4. Lowercase the scheme and the host. Leave userinfo and the path's case as typed.
+5. Drop a trailing `.git` from the path, then drop trailing slashes.
+6. The key is scheme, userinfo, host, port (empty when absent), and that path. Fragment and query are ignored.
+
+These are the same **Repo**:
+
+- `git@github.com:org/jobforge.git`
+- `ssh://git@github.com/org/jobforge`
+- `ssh://git@GitHub.com/org/jobforge/`
+
+These are different **Repos**:
+
+- `https://github.com/org/jobforge.git` (different scheme)
+- `git@github.com:org/Jobforge.git` (path case)
+- `git@github.com:gerald/jobforge.git` (different path)
+
+`pk repo add <id> --git-url <url>`:
+
+| Situation | Result |
+| --- | --- |
+| New id, URL key not registered | Create the **Repo** with `next_id = 1` |
+| New id, URL key already registered | Error `conflict`, naming the existing id. Write nothing |
+| Existing id, URL key is that same **Repo** | Replace `git_url` with the typed spelling |
+| Existing id, URL key belongs to another **Repo** | Error `conflict`. Write nothing |
+| Existing id, URL key is a different remote | Error `conflict`. The id stays pointed at its current remote |
+
+A duplicate `id` inside `repos.toml` is a `parse` error.
+
+## Ticket id
+
+A **Ticket id** is `{repo}-{sequence}`. The sequence is the trailing hyphen and the digits after it. `job-forge-10000` is **Repo** `job-forge`, sequence `10000`. `jobforge-0001` and `jobforge-1` are the same **Ticket**.
+
+The canonical id zero-pads sequences below 10000 to four digits, then uses the full decimal form:
+
+- `1` → `jobforge-0001`
+- `9999` → `jobforge-9999`
+- `10000` → `jobforge-10000`
+
+Commands accept any all-digit spelling of the same integer. Every id they print is canonical. Ordering by id uses the integer, never the filename.
+
+The file path is `issues/<repo>/<canonical-id>.md`.
+
+Allocation, under the lock:
+
+1. Read `next_id` as `N` and write `next_id = N+1` to `repos.toml` before creating the file.
+2. Write the **Ticket** file for `N`.
+3. Update the index.
+
+If the file write fails, `N` is still consumed. A later `pk new` receives `N+1`. Crash recovery in `pk reindex` advances `next_id` when it sees a file whose sequence is greater than or equal to `next_id`. It never lowers the counter.
+
+Deleting a file by hand does not return the id to the pool.
+
+## Ticket file
+
+```markdown
+---
+id: jobforge-0001
+repo: jobforge
+title: Worker retry storm when queue broker hiccups
+status: open
+priority: high
+tags:
+  - queue
+  - retries
+branch: feat/retry-storm
+external_id: JF-123
+external_url: https://example.invalid/browse/JF-123
+created_at: 2026-12-10T12:20:00-05:00
+updated_at: 2026-12-10T12:20:00-05:00
+---
+
+## Context
+
+## Technical Details & Observations
+
+## Tracker Promotion Draft
+```
+
+Canonical key order: `id`, `repo`, `title`, `status`, `priority`, `tags`, `branch`, `external_id`, `external_url`, `created_at`, `updated_at`.
+
+Omit `priority`, `tags`, `branch`, `external_id`, and `external_url` when they are unset. `tags`, when present, is a YAML sequence in insertion order.
+
+| Field | Rule |
+| --- | --- |
+| `id`, `repo` | Match the path. `repo` is a registered **Repo** |
+| `title` | Non-empty single line |
+| `status` | `open`, `in-progress`, `completed`, or `closed` |
+| `priority` | Unset, or `low`, `medium`, `high`, `critical` |
+| `tags` | Case-sensitive set. No empty tag. No newlines |
+| `branch` | The work branch name, once the person or the agent has created it. No newline. Parkway does not check that the name exists in git |
+| `external_id`, `external_url` | Opaque strings. No format check |
+| `created_at` | Set once, RFC3339 local time with a numeric offset, second precision |
+| `updated_at` | Set on each CLI write that changes the file, same timestamp format |
+
+The body is freeform Markdown. `templates/default.md` is body text only. `pk new` copies it into the new file. If the template is missing, Parkway writes this built-in text there and uses it:
+
+```markdown
+## Context
+
+## Technical Details & Observations
+
+## Tracker Promotion Draft
+```
+
+Later edits may delete or rename those headings. Parkway does not validate the body.
+
+A file whose frontmatter cannot be parsed, or whose `id` or `repo` disagrees with its path, is a `parse` error on any command that reads it. The command names the path and does not skip the file.
+
+## Status
+
+New **Tickets** are `open`. **Review** is something a person does while the **Ticket** is **Open**. It is not a stored value.
+
+| Status | Meaning |
+| --- | --- |
+| `open` | Captured. The work branch does not exist yet |
+| `in-progress` | Work has started. This is when the git branch is created, outside Parkway |
+| `completed` | The change has merged. It stays `completed` |
+| `closed` | The work will not be done |
+
+Any status may be set from any other. Setting `external_id` does not change status. `completed` is allowed when `external_id` is unset. A status change leaves priority, tags, branch, and the external reference in place.
+
+`pk list` defaults to `open` and `in-progress`.
+
+## Writes
+
+Commands that write take an exclusive advisory lock on `$PARKWAY_HOME/parkway.lock` for the whole mutation. Markdown and `repos.toml` are written to a temporary file in the same directory, synced, and renamed over the target.
+
+Readers do not take the lock. A reader sees either the previous file or the new file.
+
+Two updates of one **Ticket** can both succeed. The last rename is the file that remains. The index is repaired from the file on the next read.
+
+`updated_at` changes only when the stored frontmatter or body changes. Repeating the current status, with no other change, succeeds and does not rewrite the file.
+
+## Index
+
+`index.sqlite` is a cache. The Markdown files and `repos.toml` remain the records.
+
+```sql
+CREATE TABLE tickets (
+  id TEXT PRIMARY KEY,
+  repo TEXT NOT NULL,
+  seq INTEGER NOT NULL,
+  title TEXT NOT NULL,
+  status TEXT NOT NULL,
+  priority TEXT,
+  tags TEXT NOT NULL,
+  branch TEXT,
+  external_id TEXT,
+  external_url TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  body TEXT NOT NULL,
+  file_mtime_nsec INTEGER NOT NULL,
+  file_size INTEGER NOT NULL
+);
+```
+
+`tags` is a JSON array. `pk reindex` rebuilds this table from disk.
+
+Before `pk show`, `pk list`, `pk search`, `pk update`, `pk promote`, or `pk repo list` answers, Parkway stats each file in scope. A missing indexed file drops its row. A new file, or a file whose size or mtime differs, is parsed and upserted. Recency for ordering is the later of `updated_at` and the file mtime.
+
+`pk list`, `pk show`, `pk update`, and `pk search` stay under 50 ms for 5,000 **Tickets** on a local disk, aside from a cold `pk reindex`. Ship a benchmark. Do not fail CI on a shared runner's wall clock.
+
+## Command contract
+
+Global flag: `--json`.
+
+Success on stdout when `--json` is set:
+
+```json
+{"ok": true, "warnings": [], "data": {}}
+```
+
+Failure when `--json` is set, on stdout:
+
+```json
+{"ok": false, "warnings": [], "error": {"code": "not_found", "message": "..."}}
+```
+
+Without `--json`, the result is text on stdout and errors are text on stderr.
+
+Exit `0` on success, including success with warnings. Exit `2` on usage errors. Exit `1` on every other error.
+
+A warning is also one stderr line, `warning: <message>`, with and without `--json`.
+
+| Code | When |
+| --- | --- |
+| `usage` | Missing arguments or unknown flags |
+| `not_found` | Unknown **Repo** or **Ticket id** |
+| `invalid` | A field value breaks a rule in this spec |
+| `conflict` | The **Repo** id or the remote is already taken |
+| `parse` | `repos.toml` or a **Ticket** file cannot be read as this spec requires |
+
+`pk` with no arguments is a usage error that names the commands below.
+
+### `pk repo add <id> --git-url <url>`
+
+Registers or updates a spelling, per the table above. `--git-url` is required. There is no tag flag and no external-project flag.
+
+JSON `data`:
+
+```json
+{"repo": {"id": "jobforge", "git_url": "git@github.com:org/jobforge.git", "next_id": 1}}
+```
+
+### `pk repo list`
+
+Lists every **Repo**, ordered by id, byte order, case-sensitive. Each line is:
+
+```text
+jobforge	git@github.com:org/jobforge.git	open=2	in_progress=1
+```
+
+Counts include direct file edits, because the command refreshes the index first. Zero **Repos** prints no lines and exits `0`.
+
+JSON `data`:
+
+```json
+{"repos": [{"id": "jobforge", "git_url": "git@github.com:org/jobforge.git", "open": 2, "in_progress": 1}]}
+```
+
+### `pk new <repo> <title>`
+
+Requires a registered **Repo**. Creates the next **Ticket** as `open`, with an empty branch, unset priority, no tags, and the template body. The title is one argument, trimmed. An empty title is `invalid`. A title that contains a newline is `invalid`.
+
+When `git rev-parse --is-inside-work-tree` prints `true`, load every remote with `git remote get-url`. If none of those URLs share a comparison key with the **Repo**, warn and still create the **Ticket**:
+
+```text
+warning: checkout remotes do not match jobforge (git@github.com:org/jobforge.git)
+```
+
+If git fails, or the directory is not a checkout, stay quiet. The checkout path and the current branch are not written onto the **Ticket**.
+
+JSON `data` is `{"ticket": <ticket>}` using the show object below.
+
+### `pk list <repo>`
+
+Requires one **Repo**. With no **Repo**, exit `usage` and name `pk repo list`. An unknown **Repo** is `not_found`.
+
+Default statuses are `open` and `in-progress`. Repeatable `--status` replaces that default. Repeatable `--tag` keeps **Tickets** that contain every given tag (case-sensitive). Repeatable `--priority` keeps **Tickets** whose priority is one of the given values. An unset priority matches no `--priority` filter.
+
+Order by recency descending, then by sequence ascending.
+
+Human line, tab-separated. Priority is `-` when unset:
+
+```text
+jobforge-0001	open	high	Worker retry storm when queue broker hiccups
+```
+
+JSON `data`:
+
+```json
+{"tickets": [{"id": "jobforge-0001", "repo": "jobforge", "title": "...", "status": "open", "priority": "high", "tags": ["queue"], "branch": null, "external_id": null, "updated_at": "2026-12-10T12:20:00-05:00"}]}
+```
+
+List objects omit the body.
+
+### `pk show <id>`
+
+Human output is the file bytes. An unknown id is `not_found`.
+
+JSON `data.ticket`:
+
+```json
+{
+  "id": "jobforge-0001",
+  "repo": "jobforge",
+  "title": "Worker retry storm when queue broker hiccups",
+  "status": "open",
+  "priority": "high",
+  "tags": ["queue", "retries"],
+  "branch": null,
+  "external_id": null,
+  "external_url": null,
+  "created_at": "2026-12-10T12:20:00-05:00",
+  "updated_at": "2026-12-10T12:20:00-05:00",
+  "body": "## Context\n",
+  "path": "issues/jobforge/jobforge-0001.md"
+}
+```
+
+`path` is relative to `PARKWAY_HOME`. Unset optional fields are JSON `null`. `tags` is always an array.
+
+### `pk update <id>`
+
+Flags, all optional, at least one required:
+
+| Flag | Effect |
+| --- | --- |
+| `--title` | Replace the title. Empty or multi-line is `invalid` |
+| `--status` | One of the four statuses |
+| `--priority` | One of the four priorities. `--priority=` clears it |
+| `--add-tag` | Append the tag if it is absent. Repeatable |
+| `--remove-tag` | Remove every equal tag. Repeatable. A missing tag is success |
+| `--branch` | Store the name. `--branch=` clears it |
+| `--external-id` | Store the **External ticket** id. `--external-id=` clears it |
+| `--external-url` | Store the url. `--external-url=` clears it |
+| `--append` | Add a Markdown chunk at the end of the body |
+
+Flags apply left to right. An omitted flag leaves the field alone. A present flag whose value is empty clears `priority`, `branch`, `external_id`, or `external_url`. `--append` with an empty string is `invalid`. A tag that is empty or contains a newline is `invalid`.
+
+`--append` joins with a blank line when the body is non-empty: trim trailing whitespace on the existing body, write `\n\n`, then the chunk. The chunk is stored as given. Frontmatter-only updates preserve the body bytes.
+
+The rewrite is one atomic replace. JSON `data` is the show object.
+
+### `pk search <query>`
+
+The query is required. It is split on Unicode whitespace. An empty query, or a query of only whitespace, is `invalid`.
+
+Each token must occur as a case-insensitive substring in the title, the body, a tag, or the canonical id. Every token must match. Priority, branch, and the external reference are not search fields.
+
+Default scope is every **Repo** and every status. `--repo` limits to one registered **Repo**. Repeatable `--status` limits status the same way as `pk list`.
+
+Order and output match `pk list`. JSON `data` is `{"tickets": [...]}` with the list object shape.
+
+### `pk promote <id>`
+
+Reads the **Ticket** and the **Repo** URL. Writes nothing. Opens no connection.
+
+The payload fields are `id`, `repo`, `git_url`, `title`, `status`, `priority`, `tags`, `branch`, `external_id`, `external_url`, and `body`. Unset values are null in JSON. `tags` is an array. `git_url` is the current registry spelling.
+
+JSON `data`:
+
+```json
+{"payload": {"id": "jobforge-0001", "repo": "jobforge", "git_url": "git@github.com:org/jobforge.git", "title": "...", "status": "in-progress", "priority": null, "tags": [], "branch": "feat/retry-storm", "external_id": null, "external_url": null, "body": "..."}}
+```
+
+When `external_id` is already set, it is in the payload so the caller updates that **External ticket** instead of creating another. The caller then runs `pk update --external-id --external-url`. That update still does not change status.
+
+Human stdout is the same fields as `key: value` lines, null shown as `~`, a blank line, then the body.
+
+### `pk reindex`
+
+Rebuilds `index.sqlite` from `issues/`. A directory under `issues/` that is not a registered **Repo** is a `parse` error. A file whose name is not `<canonical-id>.md`, or whose frontmatter disagrees with that path, is a `parse` error.
+
+When a file's sequence is greater than or equal to that **Repo**'s `next_id`, set `next_id` to sequence + 1 and add warning `counter_advanced`.
+
+JSON `data`: `{"tickets": <n>, "repos": <n>}`.
+
+## Out of v1
+
+The binary has no `ui` or `web` command. It does not create git branches, record worktrees, delete **Tickets**, remove or rename **Repos**, call MCP, or read a config file. Filename slugs are not part of the path.
+
+## Deliverables beyond the binary
+
+The implementation adds a root `README.md` that states what Parkway is, how to build `pk`, what `PARKWAY_HOME` is, and the command list, and points here and at `GLOSSARY.md`.
+
+## Acceptance tests
+
+Each row is a test.
+
+| # | Behavior |
+| --- | --- |
+| 1 | `pk repo add jobforge --git-url git@github.com:org/jobforge.git` creates `repos.toml` with `next_id = 1` |
+| 2 | Adding `JF` with `https://github.com/org/jobforge.git` succeeds. Adding `other` with `ssh://git@GitHub.com/org/jobforge` after the SSH form is registered fails and names `jobforge` |
+| 3 | `pk repo add jobforge --git-url git@github.com:gerald/jobforge.git` fails and leaves the original URL in place |
+| 4 | Re-adding `jobforge` with a new spelling of the same remote updates `git_url` only |
+| 5 | Id `JF` and id `jf` can both exist when their remotes differ. Id `-x` and id `x-` are rejected |
+| 6 | `pk new jobforge "Retry storm"` writes `issues/jobforge/jobforge-0001.md`, status `open`, template body, no branch, no priority, no tags |
+| 7 | A second `pk new` writes `jobforge-0002`. After deleting `jobforge-0002.md` by hand, the next id is `jobforge-0003` |
+| 8 | Two concurrent `pk new` processes receive different ids, and `next_id` advances by 2 |
+| 9 | `pk new` inside a checkout whose remotes do not match warns on stderr and still creates the file. Outside a checkout it does not warn |
+| 10 | `pk new` does not write a worktree path, a branch, or a git URL into the **Ticket** |
+| 11 | `pk list` with no **Repo** exits `2` and mentions `pk repo list`. `pk list missing` exits `1` |
+| 12 | `pk list jobforge` shows `open` and `in-progress` only, recency descending. `--status completed` shows completed **Tickets** |
+| 13 | `--tag a --tag b` requires both tags. `--priority high` skips **Tickets** with no priority |
+| 14 | `pk repo list` reports id, URL, and open / in-progress counts |
+| 15 | `pk update --status in-progress --branch feat/retry` sets those fields and leaves tags alone. `--branch=` removes the branch. Moving back to `open` keeps the branch |
+| 16 | `--append` adds the chunk under a blank line and preserves earlier body text |
+| 17 | A direct edit of the body is returned by the next `pk show` and is findable by `pk search` without `pk reindex` |
+| 18 | `pk search "retry storm"` matches across **Repos** and across `completed` and `closed`. `--repo` and `--status` narrow it. Search is case-insensitive. `--tag` filters stay case-sensitive |
+| 19 | `pk promote` exits `0`, prints `git_url` from the registry and the full body, and leaves the file's bytes unchanged |
+| 20 | After `pk update --external-id JF-123 --external-url https://example.invalid/JF-123`, status is unchanged and a second `pk promote` includes that id |
+| 21 | `pk show jobforge-1` finds `jobforge-0001`. A sequence of `10000` is canonical as `jobforge-10000` |
+| 22 | `job-forge-10000` parses as **Repo** `job-forge`, sequence `10000` |
+| 23 | A hand-written file with sequence `50` while `next_id` is `3` makes `pk reindex` set `next_id` to `51` and warn |
+| 24 | A frontmatter `id` that disagrees with the filename fails the read and names the path |
+| 25 | `--json` success and failure use the envelopes in this spec. A remote mismatch is exit `0` with a warning on stderr and in `warnings` |
