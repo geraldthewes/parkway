@@ -215,6 +215,120 @@ func (s *Store) List(repo string, statuses, tags, priorities []string) ([]Listed
 	return out, nil
 }
 
+// Search returns cached Tickets in repos whose status is one of statuses
+// and where every token is a case-insensitive substring of the title, the
+// body, a tag, or the canonical id. Order is recency descending, then sequence.
+func (s *Store) Search(repos, statuses, tokens []string) ([]Listed, error) {
+	rows, err := s.db.Query(`SELECT id, repo, seq, title, status, priority, tags, branch, external_id, updated_at, body, file_mtime_nsec FROM tickets`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	repoOK := make(map[string]struct{}, len(repos))
+	for _, repo := range repos {
+		repoOK[repo] = struct{}{}
+	}
+	statusOK := make(map[string]struct{}, len(statuses))
+	for _, status := range statuses {
+		statusOK[status] = struct{}{}
+	}
+	folded := foldTokens(tokens)
+	var ranked []struct {
+		item    Listed
+		recency time.Time
+	}
+	for rows.Next() {
+		var item Listed
+		var priority, branch, externalID sql.NullString
+		var tagsJSON, body string
+		var mtime int64
+		if err := rows.Scan(&item.ID, &item.Repo, &item.Seq, &item.Title, &item.Status, &priority, &tagsJSON, &branch, &externalID, &item.UpdatedAt, &body, &mtime); err != nil {
+			return nil, err
+		}
+		item.Priority = priority.String
+		item.Branch = branch.String
+		item.ExternalID = externalID.String
+		if err := json.Unmarshal([]byte(tagsJSON), &item.Tags); err != nil {
+			return nil, err
+		}
+		if item.Tags == nil {
+			item.Tags = []string{}
+		}
+		if _, ok := repoOK[item.Repo]; !ok {
+			continue
+		}
+		if _, ok := statusOK[item.Status]; !ok {
+			continue
+		}
+		if !matchesTokens(item.Title, body, item.ID, item.Tags, folded) {
+			continue
+		}
+		when, err := recency(item.UpdatedAt, mtime)
+		if err != nil {
+			return nil, err
+		}
+		ranked = append(ranked, struct {
+			item    Listed
+			recency time.Time
+		}{item: item, recency: when})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	sortListed(ranked)
+	out := make([]Listed, len(ranked))
+	for i := range ranked {
+		out[i] = ranked[i].item
+	}
+	return out, nil
+}
+
+func foldTokens(tokens []string) []string {
+	folded := make([]string, len(tokens))
+	for i, token := range tokens {
+		folded[i] = strings.ToLower(token)
+	}
+	return folded
+}
+
+func matchesTokens(title, body, id string, tags, folded []string) bool {
+	for _, token := range folded {
+		if containsFolded(title, token) || containsFolded(body, token) || containsFolded(id, token) || tagHasToken(tags, token) {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+func containsFolded(field, token string) bool {
+	return strings.Contains(strings.ToLower(field), token)
+}
+
+func tagHasToken(tags []string, token string) bool {
+	for _, tag := range tags {
+		if containsFolded(tag, token) {
+			return true
+		}
+	}
+	return false
+}
+
+func sortListed(ranked []struct {
+	item    Listed
+	recency time.Time
+}) {
+	sort.Slice(ranked, func(i, j int) bool {
+		if !ranked[i].recency.Equal(ranked[j].recency) {
+			return ranked[i].recency.After(ranked[j].recency)
+		}
+		if ranked[i].item.Seq != ranked[j].item.Seq {
+			return ranked[i].item.Seq < ranked[j].item.Seq
+		}
+		return ranked[i].item.ID < ranked[j].item.ID
+	})
+}
+
 // StatusCounts is how many Tickets in a Repo are open or in progress.
 type StatusCounts struct {
 	Open       int
