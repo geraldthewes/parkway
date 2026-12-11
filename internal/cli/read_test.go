@@ -1008,6 +1008,7 @@ func TestReadDoesNotTakeAdvisoryLock(t *testing.T) {
 			{"list", "jobforge"},
 			{"repo", "list"},
 			{"search", "Retry"},
+			{"promote", "jobforge-0001"},
 		}
 		got := make([]result, 0, len(commands))
 		for _, args := range commands {
