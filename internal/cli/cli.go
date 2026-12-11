@@ -33,7 +33,9 @@ func Run(args []string, env []string, stdout, stderr io.Writer) int {
 		return runShow(args[1:], env, stdout, stderr, asJSON)
 	case "reindex":
 		return runReindex(args[1:], env, stdout, stderr, asJSON)
-	case "update", "search", "promote":
+	case "update":
+		return runUpdate(args[1:], env, stdout, stderr, asJSON)
+	case "search", "promote":
 		msg := fmt.Sprintf("pk %s: not implemented\n\n%s", args[0], usageText())
 		return fail(stdout, stderr, asJSON, pkerr.New(pkerr.Usage, msg))
 	default:
@@ -129,7 +131,9 @@ func extractJSON(args []string) (bool, []string) {
 
 func valuedFlag(a string) bool {
 	switch a {
-	case "--git-url", "--status", "--tag", "--priority":
+	case "--git-url", "--status", "--tag", "--priority",
+		"--title", "--add-tag", "--remove-tag", "--branch",
+		"--external-id", "--external-url", "--append":
 		return true
 	default:
 		return false
