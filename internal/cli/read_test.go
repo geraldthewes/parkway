@@ -734,11 +734,34 @@ func TestListIgnoresFilesOutsideRegisteredRepos(t *testing.T) {
 		CreatedAt: stamp, UpdatedAt: stamp, Body: "a\n",
 	})
 	plant(t, home, "issues/stray/stray-0001.md", "not frontmatter\n")
-	plant(t, home, "issues/jobforge/notes.md", "not frontmatter\n")
-	plant(t, home, "issues/jobforge/jobforge-1.md", "not frontmatter\n")
 	stdout, stderr, code := runPK(t, home, "list", "jobforge")
 	if code != 0 || stderr != "" || stdout != "jobforge-0001\topen\t-\tKept\n" {
 		t.Fatalf("stdout = %q exit %d\n%s", stdout, code, stderr)
+	}
+
+	for _, rel := range []string{"issues/jobforge/notes.md", "issues/jobforge/jobforge-1.md"} {
+		t.Run(rel, func(t *testing.T) {
+			home := filepath.Join(t.TempDir(), "parkway")
+			addJobforge(t, home)
+			writeTicket(t, home, ticketDoc{
+				ID: "jobforge-0001", Repo: "jobforge", Title: "Kept", Status: "open",
+				CreatedAt: stamp, UpdatedAt: stamp, Body: "a\n",
+			})
+			plant(t, home, "issues/stray/stray-0001.md", "not frontmatter\n")
+			plant(t, home, rel, "not frontmatter\n")
+			stdout, stderr, code := runPK(t, home, "list", "jobforge")
+			if code != 1 || stdout != "" || !strings.Contains(stderr, rel) {
+				t.Fatalf("exit %d\nstdout %q\nstderr %s", code, stdout, stderr)
+			}
+			stdout, stderr, code = runPK(t, home, "--json", "list", "jobforge")
+			if code != 1 || stderr != "" {
+				t.Fatalf("json exit %d\n%s\n%s", code, stdout, stderr)
+			}
+			env := decodeEnv(t, stdout)
+			if env.Error == nil || env.Error.Code != "parse" || !strings.Contains(env.Error.Message, rel) {
+				t.Fatalf("error = %+v", env.Error)
+			}
+		})
 	}
 }
 
@@ -960,6 +983,26 @@ func TestRepoListDoesNotSkipUnreadableTicket(t *testing.T) {
 	}
 }
 
+func TestRepoListRejectsNonCanonicalFile(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "parkway")
+	addJobforge(t, home)
+	plant(t, home, "issues/stray/stray-0001.md", "not a ticket\n")
+	const rel = "issues/jobforge/notes.md"
+	plant(t, home, rel, "not a ticket\n")
+	stdout, stderr, code := runPK(t, home, "repo", "list")
+	if code != 1 || stdout != "" || !strings.Contains(stderr, rel) {
+		t.Fatalf("exit %d\nstdout %q\nstderr %s", code, stdout, stderr)
+	}
+	stdout, stderr, code = runPK(t, home, "--json", "repo", "list")
+	if code != 1 || stderr != "" {
+		t.Fatalf("json exit %d\n%s\n%s", code, stdout, stderr)
+	}
+	env := decodeEnv(t, stdout)
+	if env.Error == nil || env.Error.Code != "parse" || !strings.Contains(env.Error.Message, rel) {
+		t.Fatalf("error = %+v", env.Error)
+	}
+}
+
 func TestRepoListIgnoresUnregisteredDirectory(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "parkway")
 	addJobforge(t, home)
@@ -1044,8 +1087,8 @@ func TestIndexSchemaMatchesSpec(t *testing.T) {
 		t.Fatalf("new: %d\n%s", code, stderr)
 	}
 	indexPath := filepath.Join(home, "index.sqlite")
-	if _, err := os.Stat(indexPath); !os.IsNotExist(err) {
-		t.Fatalf("pk new wrote index.sqlite: %v", err)
+	if _, err := os.Stat(indexPath); err != nil {
+		t.Fatalf("pk new did not write index.sqlite: %v", err)
 	}
 	if _, stderr, code := runPK(t, home, "show", "jobforge-0001"); code != 0 {
 		t.Fatalf("show: %d\n%s", code, stderr)

@@ -493,10 +493,23 @@ func TestSearchIgnoresUnregisteredFiles(t *testing.T) {
 		CreatedAt: stamp, UpdatedAt: stamp, Body: "alpha\n",
 	})
 	plant(t, home, "issues/stray/stray-0001.md", "---\ntitle: alpha stray\n---\n\nalpha\n")
-	plant(t, home, "issues/jobforge/notes.md", "alpha\n")
 	stdout, stderr, code := runPK(t, home, "search", "alpha")
 	if code != 0 || stderr != "" || stdout != "jobforge-0001\topen\t-\tKept\n" {
 		t.Fatalf("stdout = %q exit %d\n%s", stdout, code, stderr)
+	}
+	const rel = "issues/jobforge/notes.md"
+	plant(t, home, rel, "alpha\n")
+	stdout, stderr, code = runPK(t, home, "search", "alpha")
+	if code != 1 || stdout != "" || !strings.Contains(stderr, rel) {
+		t.Fatalf("exit %d\nstdout %q\nstderr %s", code, stdout, stderr)
+	}
+	stdout, stderr, code = runPK(t, home, "--json", "search", "alpha")
+	if code != 1 || stderr != "" {
+		t.Fatalf("json exit %d\n%s\n%s", code, stdout, stderr)
+	}
+	env := decodeEnv(t, stdout)
+	if env.Error == nil || env.Error.Code != "parse" || !strings.Contains(env.Error.Message, rel) {
+		t.Fatalf("error = %+v", env.Error)
 	}
 }
 

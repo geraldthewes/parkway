@@ -266,6 +266,15 @@ func readShow(store *index.Store, home, repo, id string) (ticket.Ticket, []byte,
 	return tkt, raw, nil
 }
 
+func syncTicket(home, repo, id string) error {
+	store, err := index.Open(home)
+	if err != nil {
+		return err
+	}
+	err = store.SyncRepo(home, repo, id)
+	return closeIndex(store, err)
+}
+
 func closeIndex(store *index.Store, err error) error {
 	if cerr := store.Close(); cerr != nil {
 		if err != nil {

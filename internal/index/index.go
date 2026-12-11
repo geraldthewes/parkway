@@ -64,9 +64,10 @@ type Store struct {
 }
 
 // Open opens or creates $PARKWAY_HOME/index.sqlite.
+// _busy_timeout lets a second pk new wait out the other process's index write.
 func Open(home string) (*Store, error) {
 	dbPath := filepath.Join(home, "index.sqlite")
-	db, err := sql.Open("sqlite", dbPath)
+	db, err := sql.Open("sqlite", dbPath+"?_busy_timeout=5000")
 	if err != nil {
 		return nil, err
 	}
@@ -537,24 +538,23 @@ func scanRepo(home, repo string) ([]scanned, error) {
 	if err != nil {
 		return nil, err
 	}
+	sort.Slice(entries, func(i, j int) bool { return entries[i].Name() < entries[j].Name() })
 	files := make([]scanned, 0, len(entries))
 	for _, ent := range entries {
-		seq, ok := canonicalFile(repo, ent.Name())
-		if !ok {
-			continue
-		}
-		abs := filepath.Join(dir, ent.Name())
+		name := ent.Name()
+		rel := path.Join("issues", repo, name)
+		seq, ok := canonicalFile(repo, name)
+		abs := filepath.Join(dir, name)
 		info, err := os.Stat(abs)
 		if err != nil {
 			return nil, err
 		}
-		if !info.Mode().IsRegular() {
-			continue
+		if !ok || !info.Mode().IsRegular() {
+			return nil, pkerr.New(pkerr.Parse, rel+": not a canonical ticket file")
 		}
-		id := strings.TrimSuffix(ent.Name(), ".md")
 		files = append(files, scanned{
-			id:    id,
-			rel:   path.Join("issues", repo, ent.Name()),
+			id:    strings.TrimSuffix(name, ".md"),
+			rel:   rel,
 			abs:   abs,
 			seq:   seq,
 			size:  info.Size(),
