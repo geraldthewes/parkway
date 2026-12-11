@@ -135,7 +135,7 @@ func TestFailedTicketWriteConsumesSequence(t *testing.T) {
 		t.Fatalf("exit = %d, want 1\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
 	}
 	env := decodeEnv(t, stdout)
-	if env.Error == nil || env.Error.Code != "io" || env.Error.Message == "" {
+	if env.Error == nil || env.Error.Code != "parse" || env.Error.Message == "" {
 		t.Fatalf("error = %+v", env.Error)
 	}
 	repos := readRepos(t, mustRead(t, filepath.Join(home, "repos.toml")))
@@ -155,6 +155,66 @@ func TestFailedTicketWriteConsumesSequence(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(home, "issues", "jobforge", "jobforge-0002.md")); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestNewUpsertsBeforeSuccess(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "parkway")
+	outsideCheckout(t)
+	addJobforge(t, home)
+	stdout, stderr, code := runPK(t, home, "new", "jobforge", "Retry storm")
+	if code != 0 || stderr != "" || stdout != "jobforge-0001\n" {
+		t.Fatalf("stdout %q exit %d\n%s", stdout, code, stderr)
+	}
+	path := filepath.Join(home, "issues", "jobforge", "jobforge-0001.md")
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(mustRead(t, path))
+	edited := strings.Replace(text, "title: Retry storm\n", "title: Retry alarm\n", 1)
+	if edited == text || len(edited) != len(text) {
+		t.Fatalf("title edit changed size %d to %d", len(text), len(edited))
+	}
+	if err := os.WriteFile(path, []byte(edited), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(path, info.ModTime(), info.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	if got := showTicket(t, home, "jobforge-0001"); got.Title != "Retry storm" {
+		t.Fatalf("index title = %q", got.Title)
+	}
+}
+
+func TestNewIndexFailureConsumesSequence(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "parkway")
+	outsideCheckout(t)
+	addJobforge(t, home)
+	if err := os.Mkdir(filepath.Join(home, "index.sqlite"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	stdout, stderr, code := runPK(t, home, "--json", "new", "jobforge", "Retry storm")
+	if code != 1 {
+		t.Fatalf("exit = %d, want 1\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
+	}
+	env := decodeEnv(t, stdout)
+	if env.Error == nil || env.Error.Code != "parse" || env.Error.Message == "" {
+		t.Fatalf("error = %+v", env.Error)
+	}
+	if _, err := os.Stat(filepath.Join(home, "issues", "jobforge", "jobforge-0001.md")); err != nil {
+		t.Fatalf("created ticket: %v", err)
+	}
+	repos := readRepos(t, mustRead(t, filepath.Join(home, "repos.toml")))
+	if len(repos) != 1 || repos[0].NextID != 2 {
+		t.Fatalf("next_id after index failure = %+v", repos)
+	}
+	if err := os.RemoveAll(filepath.Join(home, "index.sqlite")); err != nil {
+		t.Fatal(err)
+	}
+	stdout, stderr, code = runPK(t, home, "new", "jobforge", "After failure")
+	if code != 0 || stderr != "" || stdout != "jobforge-0002\n" {
+		t.Fatalf("next = %q exit %d\n%s", stdout, code, stderr)
 	}
 }
 
@@ -254,9 +314,7 @@ func TestNewWritesOpenTicket(t *testing.T) {
 	if len(repos) != 1 || repos[0].NextID != 2 || repos[0].GitURL != jobforgeURL {
 		t.Fatalf("repos = %+v", repos)
 	}
-	if _, err := os.Stat(filepath.Join(home, "index.sqlite")); !os.IsNotExist(err) {
-		t.Fatalf("index.sqlite exists: %v", err)
-	}
+	assertMode(t, filepath.Join(home, "index.sqlite"), 0o600)
 }
 
 func TestNewTrimsTitle(t *testing.T) {

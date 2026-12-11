@@ -1,15 +1,13 @@
 // Package pkerr is the error vocabulary the CLI prints in text and JSON.
 package pkerr
 
-// Codes from the command contract. IO is a filesystem failure: the spec's
-// table does not name one, and the JSON envelope still requires a code.
+// Codes from the command contract.
 const (
 	Usage    = "usage"
 	NotFound = "not_found"
 	Invalid  = "invalid"
 	Conflict = "conflict"
 	Parse    = "parse"
-	IO       = "io"
 )
 
 // Error is a failure with a contract code. Message is the text a person reads.

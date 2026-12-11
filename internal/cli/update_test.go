@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -106,8 +107,8 @@ func TestUpdateSetsStatusAndBranch(t *testing.T) {
 	if code != 0 || stderr != "" || stdout != "jobforge-0001\n" {
 		t.Fatalf("stdout %q exit %d\n%s", stdout, code, stderr)
 	}
-	if _, err := os.Stat(filepath.Join(home, "index.sqlite")); !os.IsNotExist(err) {
-		t.Fatalf("update wrote index.sqlite: %v", err)
+	if _, err := os.Stat(filepath.Join(home, "index.sqlite")); err != nil {
+		t.Fatalf("update did not write index.sqlite: %v", err)
 	}
 	got := showTicket(t, home, "jobforge-0001")
 	if got.Status != "in-progress" || got.Branch == nil || *got.Branch != "feat/retry" {
@@ -195,9 +196,10 @@ func TestUpdateRepeatingStatusDoesNotRewrite(t *testing.T) {
 	if string(mustRead(t, path)) != string(before) {
 		t.Fatal("json no-op rewrote the file")
 	}
-	shown, stderr, code := runPK(t, home, "show", "--json", "jobforge-0001")
-	if code != 0 || stderr != "" || stdout != shown {
-		t.Fatalf("update JSON\n%s\nshow JSON\n%s\nstderr %s", stdout, shown, stderr)
+	got = updateData(t, stdout)
+	want := showTicket(t, home, "jobforge-0001")
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("update data %+v\nshow %+v", got, want)
 	}
 }
 
@@ -491,12 +493,10 @@ func TestUpdateJSONIsTheShowObject(t *testing.T) {
 	if strings.Contains(stdout, `\u0026`) || strings.Contains(stdout, `\u003c`) {
 		t.Fatalf("json escaped html: %s", stdout)
 	}
-	shown, stderr, code := runPK(t, home, "--json", "show", "jobforge-0001")
-	if code != 0 || stderr != "" {
-		t.Fatalf("show exit %d\n%s\n%s", code, shown, stderr)
-	}
-	if stdout != shown {
-		t.Fatalf("update JSON\n%s\nshow JSON\n%s", stdout, shown)
+	gotUpdate := updateData(t, stdout)
+	want := showTicket(t, home, "jobforge-0001")
+	if !reflect.DeepEqual(gotUpdate, want) {
+		t.Fatalf("update data %+v\nshow %+v", gotUpdate, want)
 	}
 	var top map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(stdout), &top); err != nil {
@@ -571,8 +571,6 @@ func TestUpdateReadsTheFileNotTheIndex(t *testing.T) {
 	if got := showTicket(t, home, "jobforge-0001"); got.Title != "Old title" || got.Status != "open" {
 		t.Fatalf("indexed ticket = %+v", got)
 	}
-	indexPath := filepath.Join(home, "index.sqlite")
-	indexBefore := string(mustRead(t, indexPath))
 
 	file := string(mustRead(t, path))
 	file = strings.Replace(file, "Old title", "Hand title", 1)
@@ -585,12 +583,27 @@ func TestUpdateReadsTheFileNotTheIndex(t *testing.T) {
 	if code != 0 || stderr != "" || stdout != "jobforge-0001\n" {
 		t.Fatalf("stdout %q exit %d\n%s", stdout, code, stderr)
 	}
-	if string(mustRead(t, indexPath)) != indexBefore {
-		t.Fatal("update rewrote index.sqlite")
+	written := string(mustRead(t, path))
+	if !strings.Contains(written, "title: Hand title\n") || !strings.Contains(written, "status: in-progress\n") || !strings.Contains(written, "hand body\n") {
+		t.Fatalf("update did not apply the hand edit:\n%s", written)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cached := strings.Replace(written, "hand body\n", "hack body\n", 1)
+	if cached == written || len(cached) != len(written) {
+		t.Fatalf("cache probe changed size %d to %d", len(written), len(cached))
+	}
+	if err := os.WriteFile(path, []byte(cached), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(path, info.ModTime(), info.ModTime()); err != nil {
+		t.Fatal(err)
 	}
 	got := showTicket(t, home, "jobforge-0001")
 	if got.Title != "Hand title" || got.Status != "in-progress" || got.Body != "hand body\n" {
-		t.Fatalf("ticket = %+v", got)
+		t.Fatalf("index does not match the file update wrote: %+v", got)
 	}
 	if got.Priority == nil || *got.Priority != "high" || strings.Join(got.Tags, ",") != "queue" || got.Branch == nil || *got.Branch != "feat/retry" {
 		t.Fatalf("update dropped fields: %+v", got)
@@ -600,6 +613,91 @@ func TestUpdateReadsTheFileNotTheIndex(t *testing.T) {
 		t.Fatalf("repos = %+v", repos)
 	}
 	assertMode(t, path, 0o600)
+}
+
+func TestUpdateNoOpRefreshesStaleFile(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "parkway")
+	addJobforge(t, home)
+	path := writeTicket(t, home, ticketDoc{
+		ID: "jobforge-0001", Repo: "jobforge", Title: "Old title", Status: "open",
+		CreatedAt: stamp, UpdatedAt: stamp, Body: "body\n",
+	})
+	if got := showTicket(t, home, "jobforge-0001"); got.Title != "Old title" {
+		t.Fatalf("indexed title = %q", got.Title)
+	}
+	text := string(mustRead(t, path))
+	edited := strings.Replace(text, "title: Old title\n", "title: New title\n", 1)
+	if edited == text || len(edited) != len(text) {
+		t.Fatalf("title edit changed size %d to %d", len(text), len(edited))
+	}
+	if err := os.WriteFile(path, []byte(edited), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stdout, stderr, code := runPK(t, home, "update", "jobforge-0001", "--status", "open")
+	if code != 0 || stderr != "" || stdout != "jobforge-0001\n" {
+		t.Fatalf("stdout %q exit %d\n%s", stdout, code, stderr)
+	}
+	if string(mustRead(t, path)) != edited {
+		t.Fatal("no-op rewrote the file")
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cached := strings.Replace(edited, "title: New title\n", "title: Bad title\n", 1)
+	if cached == edited || len(cached) != len(edited) {
+		t.Fatalf("cache probe changed size %d to %d", len(edited), len(cached))
+	}
+	if err := os.WriteFile(path, []byte(cached), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(path, info.ModTime(), info.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	if got := showTicket(t, home, "jobforge-0001"); got.Title != "New title" || got.Status != "open" {
+		t.Fatalf("index title = %q status %s", got.Title, got.Status)
+	}
+}
+
+func TestUpdateDropsMissingFileBeforeAnswering(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "parkway")
+	addJobforge(t, home)
+	path := writeTicket(t, home, ticketDoc{
+		ID: "jobforge-0001", Repo: "jobforge", Title: "Old title", Status: "open",
+		CreatedAt: stamp, UpdatedAt: stamp, Body: "body\n",
+	})
+	if got := showTicket(t, home, "jobforge-0001"); got.Title != "Old title" {
+		t.Fatalf("indexed title = %q", got.Title)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(mustRead(t, path))
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	stdout, stderr, code := runPK(t, home, "--json", "update", "jobforge-1", "--status", "open")
+	if code != 1 || stderr != "" {
+		t.Fatalf("exit %d\n%s\n%s", code, stdout, stderr)
+	}
+	env := decodeEnv(t, stdout)
+	if env.Error == nil || env.Error.Code != "not_found" || !strings.Contains(env.Error.Message, "jobforge-0001") {
+		t.Fatalf("error = %+v", env.Error)
+	}
+	edited := strings.Replace(text, "title: Old title\n", "title: New title\n", 1)
+	if edited == text || len(edited) != len(text) {
+		t.Fatalf("title edit changed size %d to %d", len(text), len(edited))
+	}
+	if err := os.WriteFile(path, []byte(edited), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(path, info.ModTime(), info.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	if got := showTicket(t, home, "jobforge-0001"); got.Title != "New title" {
+		t.Fatalf("missing file left indexed title %q", got.Title)
+	}
 }
 
 func TestUpdateRejectsInvalidFields(t *testing.T) {
@@ -775,6 +873,36 @@ type shownTicket struct {
 	UpdatedAt   string   `json:"updated_at"`
 	Body        string   `json:"body"`
 	Path        string   `json:"path"`
+}
+
+func updateData(t *testing.T, stdout string) shownTicket {
+	t.Helper()
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(stdout), &top); err != nil {
+		t.Fatal(err)
+	}
+	var data map[string]json.RawMessage
+	if err := json.Unmarshal(top["data"], &data); err != nil {
+		t.Fatalf("data: %s", top["data"])
+	}
+	if _, ok := data["ticket"]; ok {
+		t.Fatalf("update data wraps ticket: %s", top["data"])
+	}
+	if _, ok := data["id"]; !ok {
+		t.Fatalf("update data is not the show object: %s", top["data"])
+	}
+	var env struct {
+		OK       bool        `json:"ok"`
+		Warnings []string    `json:"warnings"`
+		Data     shownTicket `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &env); err != nil {
+		t.Fatal(err)
+	}
+	if !env.OK || len(env.Warnings) != 0 {
+		t.Fatalf("envelope ok=%v warnings=%#v", env.OK, env.Warnings)
+	}
+	return env.Data
 }
 
 func showTicket(t *testing.T, home, id string) shownTicket {

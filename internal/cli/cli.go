@@ -59,6 +59,9 @@ func runNew(args []string, env []string, stdout, stderr io.Writer, asJSON bool) 
 	if err != nil {
 		return fail(stdout, stderr, asJSON, err)
 	}
+	if err := syncTicket(home, tkt.Repo, tkt.ID); err != nil {
+		return fail(stdout, stderr, asJSON, err)
+	}
 	var warnings []string
 	if tkt.Warning != "" {
 		fmt.Fprintf(stderr, "warning: %s\n", tkt.Warning)
@@ -221,8 +224,8 @@ func optional(v string) *string {
 }
 
 func writeOK(stdout, stderr io.Writer, warnings []string, data any) int {
-	env := envelope{OK: true, Warnings: warnings, Data: data}
-	if err := writeJSON(stdout, env); err != nil {
+	out := envelope{OK: true, Warnings: warnings, Data: data}
+	if err := writeJSON(stdout, out); err != nil {
 		fmt.Fprintln(stderr, err.Error())
 		return 1
 	}
@@ -232,19 +235,19 @@ func writeOK(stdout, stderr io.Writer, warnings []string, data any) int {
 func fail(stdout, stderr io.Writer, asJSON bool, err error) int {
 	var pe *pkerr.Error
 	if !errors.As(err, &pe) {
-		pe = pkerr.New(pkerr.IO, err.Error())
+		pe = pkerr.New(pkerr.Parse, err.Error())
 	}
 	exit := 1
 	if pe.Code == pkerr.Usage {
 		exit = 2
 	}
 	if asJSON {
-		env := envelope{
+		out := envelope{
 			OK:       false,
 			Warnings: []string{},
 			Error:    &errorBody{Code: pe.Code, Message: pe.Msg},
 		}
-		if werr := writeJSON(stdout, env); werr != nil {
+		if werr := writeJSON(stdout, out); werr != nil {
 			fmt.Fprintf(stderr, "%s\n%v\n", pe.Msg, werr)
 			return 1
 		}
