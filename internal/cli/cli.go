@@ -27,7 +27,11 @@ func Run(args []string, env []string, stdout, stderr io.Writer) int {
 		return runRepo(args[1:], env, stdout, stderr, asJSON)
 	case "new":
 		return runNew(args[1:], env, stdout, stderr, asJSON)
-	case "list", "show", "update", "search", "promote", "reindex":
+	case "list":
+		return runList(args[1:], env, stdout, stderr, asJSON)
+	case "show":
+		return runShow(args[1:], env, stdout, stderr, asJSON)
+	case "update", "search", "promote", "reindex":
 		msg := fmt.Sprintf("pk %s: not implemented\n\n%s", args[0], usageText())
 		return fail(stdout, stderr, asJSON, pkerr.New(pkerr.Usage, msg))
 	default:
@@ -71,8 +75,7 @@ func runRepo(args []string, env []string, stdout, stderr io.Writer, asJSON bool)
 	case "add":
 		return runRepoAdd(args[1:], env, stdout, stderr, asJSON)
 	case "list":
-		msg := fmt.Sprintf("pk repo list: not implemented\n\n%s", usageText())
-		return fail(stdout, stderr, asJSON, pkerr.New(pkerr.Usage, msg))
+		return runRepoList(args[1:], env, stdout, stderr, asJSON)
 	default:
 		msg := fmt.Sprintf("pk repo %s: unknown command\n\n%s", args[0], usageText())
 		return fail(stdout, stderr, asJSON, pkerr.New(pkerr.Usage, msg))
@@ -105,7 +108,7 @@ func extractJSON(args []string) (bool, []string) {
 	out := make([]string, 0, len(args))
 	for i := 0; i < len(args); i++ {
 		a := args[i]
-		if a == "--git-url" {
+		if valuedFlag(a) {
 			out = append(out, a)
 			if i+1 < len(args) {
 				i++
@@ -120,6 +123,15 @@ func extractJSON(args []string) (bool, []string) {
 		out = append(out, a)
 	}
 	return asJSON, out
+}
+
+func valuedFlag(a string) bool {
+	switch a {
+	case "--git-url", "--status", "--tag", "--priority":
+		return true
+	default:
+		return false
+	}
 }
 
 type envelope struct {
