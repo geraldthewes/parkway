@@ -1,6 +1,7 @@
 package ticket_test
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/geraldthewes/parkway/internal/ticket"
@@ -12,7 +13,7 @@ func TestParseIDSplitsHyphenatedRepo(t *testing.T) {
 		t.Fatal(err)
 	}
 	if repo != "job-forge" || seq != 10000 {
-		t.Fatalf("ParseID(job-forge-10000) = %q, %d", repo, seq)
+		t.Errorf("ParseID(%q) got %q, %d, want %q, %d", "job-forge-10000", repo, seq, "job-forge", 10000)
 	}
 	if ticket.CanonicalID(repo, seq) != "job-forge-10000" {
 		t.Fatalf("canonical = %s", ticket.CanonicalID(repo, seq))
@@ -31,8 +32,9 @@ func TestPaddedAndBareSequenceAreTheSameTicket(t *testing.T) {
 	if paddedRepo != "jobforge" || bareRepo != "jobforge" || paddedSeq != 1 || bareSeq != 1 {
 		t.Fatalf("padded = %q %d, bare = %q %d", paddedRepo, paddedSeq, bareRepo, bareSeq)
 	}
-	if ticket.CanonicalID("jobforge", paddedSeq) != "jobforge-0001" {
-		t.Fatal("printed id is not canonical")
+	got := ticket.CanonicalID("jobforge", paddedSeq)
+	if got != "jobforge-0001" {
+		t.Errorf("CanonicalID(%q, %d) got %q, want %q", "jobforge", paddedSeq, got, "jobforge-0001")
 	}
 }
 
@@ -46,10 +48,12 @@ func TestCanonicalIDPadsSequencesBelow10000(t *testing.T) {
 		{seq: 10000, want: "jobforge-10000"},
 	}
 	for _, tc := range cases {
-		got := ticket.CanonicalID("jobforge", tc.seq)
-		if got != tc.want {
-			t.Errorf("CanonicalID(jobforge, %d) = %q, want %q", tc.seq, got, tc.want)
-		}
+		t.Run(fmt.Sprintf("seq%d", tc.seq), func(t *testing.T) {
+			got := ticket.CanonicalID("jobforge", tc.seq)
+			if got != tc.want {
+				t.Errorf("CanonicalID(jobforge, %d) = %q, want %q", tc.seq, got, tc.want)
+			}
+		})
 	}
 }
 
