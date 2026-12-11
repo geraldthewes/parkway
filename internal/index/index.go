@@ -221,6 +221,73 @@ type StatusCounts struct {
 	InProgress int
 }
 
+// Parsed is one Ticket file to store in the cache.
+type Parsed struct {
+	Ticket ticket.Ticket
+	Seq    int
+	Size   int64
+	Mtime  int64
+}
+
+// ReplaceAll replaces every cached ticket row with parsed.
+// The delete and the inserts run in one transaction, so a failure leaves the previous rows in place.
+func (s *Store) ReplaceAll(parsed []Parsed) error {
+	rows := make([]dbTicket, len(parsed))
+	for i, file := range parsed {
+		row, err := rowFrom(file)
+		if err != nil {
+			return err
+		}
+		rows[i] = row
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM tickets`); err != nil {
+		return rollback(tx, err)
+	}
+	if err := applyTx(tx, nil, rows); err != nil {
+		return rollback(tx, err)
+	}
+	return tx.Commit()
+}
+
+func rowFrom(file Parsed) (dbTicket, error) {
+	tags := file.Ticket.Tags
+	if tags == nil {
+		tags = []string{}
+	}
+	raw, err := json.Marshal(tags)
+	if err != nil {
+		return dbTicket{}, err
+	}
+	return dbTicket{
+		id:          file.Ticket.ID,
+		repo:        file.Ticket.Repo,
+		seq:         file.Seq,
+		title:       file.Ticket.Title,
+		status:      file.Ticket.Status,
+		priority:    file.Ticket.Priority,
+		tags:        string(raw),
+		branch:      file.Ticket.Branch,
+		externalID:  file.Ticket.ExternalID,
+		externalURL: file.Ticket.ExternalURL,
+		createdAt:   file.Ticket.CreatedAt,
+		updatedAt:   file.Ticket.UpdatedAt,
+		body:        file.Ticket.Body,
+		mtime:       file.Mtime,
+		size:        file.Size,
+	}, nil
+}
+
+func rollback(tx *sql.Tx, err error) error {
+	if rerr := tx.Rollback(); rerr != nil {
+		return fmt.Errorf("%w (rollback: %v)", err, rerr)
+	}
+	return err
+}
+
 // Counts reports open and in-progress totals keyed by Repo id.
 func (s *Store) Counts() (map[string]StatusCounts, error) {
 	rows, err := s.db.Query(`SELECT repo, status, COUNT(*) FROM tickets WHERE status IN ('open', 'in-progress') GROUP BY repo, status`)

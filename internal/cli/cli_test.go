@@ -837,7 +837,6 @@ func TestUnimplementedCommandIsUsage(t *testing.T) {
 		{"update", "jobforge-0001"},
 		{"search", "retry"},
 		{"promote", "jobforge-0001"},
-		{"reindex"},
 		{"nope"},
 		{"repo"},
 	}
