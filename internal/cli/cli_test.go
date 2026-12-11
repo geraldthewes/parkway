@@ -834,7 +834,6 @@ func readRepos(t *testing.T, data []byte) []repoRow {
 func TestUnimplementedCommandIsUsage(t *testing.T) {
 	home := t.TempDir()
 	commands := [][]string{
-		{"update", "jobforge-0001"},
 		{"search", "retry"},
 		{"promote", "jobforge-0001"},
 		{"nope"},
