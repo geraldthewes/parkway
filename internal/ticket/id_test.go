@@ -52,3 +52,25 @@ func TestCanonicalIDPadsSequencesBelow10000(t *testing.T) {
 		}
 	}
 }
+
+func TestParseIDRejectsInvalidIDs(t *testing.T) {
+	cases := []struct {
+		name string
+		id   string
+	}{
+		{name: "noHyphen", id: "jobforge"},
+		{name: "trailingHyphen", id: "jobforge-"},
+		{name: "leadingHyphen", id: "-1"},
+		{name: "zeroSequence", id: "jobforge-0"},
+		{name: "nonDigit", id: "jobforge-x"},
+		{name: "canonicalZero", id: ticket.CanonicalID("jobforge", 0)},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			repo, seq, err := ticket.ParseID(tc.id)
+			if err == nil {
+				t.Errorf("ParseID(%q) got %q, %d, nil, want error", tc.id, repo, seq)
+			}
+		})
+	}
+}
