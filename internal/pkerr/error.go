@@ -5,6 +5,7 @@ package pkerr
 // table does not name one, and the JSON envelope still requires a code.
 const (
 	Usage    = "usage"
+	NotFound = "not_found"
 	Invalid  = "invalid"
 	Conflict = "conflict"
 	Parse    = "parse"
