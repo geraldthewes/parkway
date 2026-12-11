@@ -1,0 +1,3 @@
+# pk binary and go test binaries
+/pk
+*.test
