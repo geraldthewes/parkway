@@ -152,17 +152,18 @@ func TestNewUnknownRepoIsNotFound(t *testing.T) {
 
 func TestNewRejectsEmptyOrMultilineTitle(t *testing.T) {
 	cases := []struct {
+		name  string
 		title string
 		want  string
 	}{
-		{title: "", want: "empty"},
-		{title: "   \t", want: "empty"},
-		{title: "\n", want: "newline"},
-		{title: "bad\ntitle", want: "newline"},
-		{title: "  has\rnewline", want: "newline"},
+		{name: "empty", title: "", want: "empty"},
+		{name: "whitespaceOnly", title: "   \t", want: "empty"},
+		{name: "newline", title: "\n", want: "newline"},
+		{name: "multiline", title: "bad\ntitle", want: "newline"},
+		{name: "carriageReturn", title: "  has\rnewline", want: "newline"},
 	}
 	for _, tc := range cases {
-		t.Run(tc.want+"/"+tc.title, func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
 			home := filepath.Join(t.TempDir(), "parkway")
 			outsideCheckout(t)
 			addJobforge(t, home)
@@ -387,15 +388,19 @@ func TestNewTrimsTitle(t *testing.T) {
 
 func TestNewJSONShowObject(t *testing.T) {
 	const title = `Say "hello": now & <there>`
-	for _, args := range [][]string{
-		{"--json", "new", "jobforge", title},
-		{"new", "jobforge", title, "--json"},
-	} {
-		t.Run(strings.Join(args, " "), func(t *testing.T) {
+	cases := []struct {
+		name string
+		args []string
+	}{
+		{name: "jsonBefore", args: []string{"--json", "new", "jobforge", title}},
+		{name: "jsonAfter", args: []string{"new", "jobforge", title, "--json"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
 			home := filepath.Join(t.TempDir(), "parkway")
 			outsideCheckout(t)
 			addJobforge(t, home)
-			stdout, stderr, code := runPK(t, home, args...)
+			stdout, stderr, code := runPK(t, home, tc.args...)
 			if code != 0 {
 				t.Fatalf("exit = %d\n%s\n%s", code, stdout, stderr)
 			}
@@ -554,16 +559,17 @@ func TestNewStaysQuietWhenGitFails(t *testing.T) {
 
 func TestNewUsage(t *testing.T) {
 	cases := []struct {
+		name string
 		args []string
 		want string
 	}{
-		{[]string{"new"}, "repo is required"},
-		{[]string{"new", "jobforge"}, "title is required"},
-		{[]string{"new", "jobforge", "Retry storm", "extra"}, "unexpected argument"},
-		{[]string{"new", "--priority", "high", "jobforge", "Retry storm"}, "unknown flag --priority"},
+		{name: "missingRepo", args: []string{"new"}, want: "repo is required"},
+		{name: "missingTitle", args: []string{"new", "jobforge"}, want: "title is required"},
+		{name: "unexpectedArgument", args: []string{"new", "jobforge", "Retry storm", "extra"}, want: "unexpected argument"},
+		{name: "unknownFlag", args: []string{"new", "--priority", "high", "jobforge", "Retry storm"}, want: "unknown flag --priority"},
 	}
 	for _, tc := range cases {
-		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
 			home := filepath.Join(t.TempDir(), "parkway")
 			stdout, stderr, code := runPK(t, home, tc.args...)
 			if code != 2 || stdout != "" || !strings.Contains(stderr, tc.want) {
