@@ -31,7 +31,9 @@ func Run(args []string, env []string, stdout, stderr io.Writer) int {
 		return runList(args[1:], env, stdout, stderr, asJSON)
 	case "show":
 		return runShow(args[1:], env, stdout, stderr, asJSON)
-	case "update", "search", "promote", "reindex":
+	case "reindex":
+		return runReindex(args[1:], env, stdout, stderr, asJSON)
+	case "update", "search", "promote":
 		msg := fmt.Sprintf("pk %s: not implemented\n\n%s", args[0], usageText())
 		return fail(stdout, stderr, asJSON, pkerr.New(pkerr.Usage, msg))
 	default:
