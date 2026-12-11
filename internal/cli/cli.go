@@ -38,8 +38,7 @@ func Run(args []string, env []string, stdout, stderr io.Writer) int {
 	case "search":
 		return runSearch(args[1:], env, stdout, stderr, asJSON)
 	case "promote":
-		msg := fmt.Sprintf("pk %s: not implemented\n\n%s", args[0], usageText())
-		return fail(stdout, stderr, asJSON, pkerr.New(pkerr.Usage, msg))
+		return runPromote(args[1:], env, stdout, stderr, asJSON)
 	default:
 		msg := fmt.Sprintf("pk %s: unknown command\n\n%s", args[0], usageText())
 		return fail(stdout, stderr, asJSON, pkerr.New(pkerr.Usage, msg))
