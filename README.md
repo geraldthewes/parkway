@@ -1,0 +1,29 @@
+# Parkway
+
+Parkway is one person's local CLI and store for **Tickets**, kept outside git checkouts. A **Ticket** is a unit of work owned by one **Repo**. A **Repo** is the short id the user chooses for one git remote.
+
+The contract is [docs/spec.md](docs/spec.md). The nouns are [GLOSSARY.md](GLOSSARY.md).
+
+## Build
+
+Go 1.27.5. Module `github.com/geraldthewes/parkway`.
+
+```sh
+CGO_ENABLED=0 go build -o pk ./cmd/pk
+```
+
+## PARKWAY_HOME
+
+`PARKWAY_HOME` is the store. It defaults to `~/.parkway` and is created on the first write.
+
+## Commands
+
+- `repo add`
+- `repo list`
+- `new`
+- `list`
+- `show`
+- `update`
+- `search`
+- `promote`
+- `reindex`
