@@ -835,7 +835,6 @@ func TestUnimplementedCommandIsUsage(t *testing.T) {
 	home := t.TempDir()
 	commands := [][]string{
 		{"repo", "list"},
-		{"new", "jobforge", "title"},
 		{"list", "jobforge"},
 		{"show", "jobforge-0001"},
 		{"update", "jobforge-0001"},

@@ -148,6 +148,30 @@ func validateStored(repo Repo) error {
 	return nil
 }
 
+// Lock takes the exclusive parkway.lock for the whole mutation.
+func Lock(home string) (func() error, error) {
+	f, err := openLock(home)
+	if err != nil {
+		return nil, err
+	}
+	return func() error { return unlock(f) }, nil
+}
+
+// Load reads repos.toml. A missing file is an empty list.
+func Load(home string) ([]Repo, error) {
+	return load(filepath.Join(home, "repos.toml"))
+}
+
+// Save writes repos.toml with a same-directory temp file, sync, and rename.
+func Save(home string, repos []Repo) error {
+	return save(filepath.Join(home, "repos.toml"), repos)
+}
+
+// WriteAtomic writes data to path with a same-directory temp file, sync, and rename.
+func WriteAtomic(path string, data []byte) error {
+	return writeAtomic(path, data)
+}
+
 func save(path string, repos []Repo) error {
 	data, err := toml.Marshal(document{Repos: repos})
 	if err != nil {

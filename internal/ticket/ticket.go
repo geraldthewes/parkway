@@ -1,0 +1,263 @@
+package ticket
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"gopkg.in/yaml.v3"
+
+	"github.com/geraldthewes/parkway/internal/giturl"
+	"github.com/geraldthewes/parkway/internal/pkerr"
+	"github.com/geraldthewes/parkway/internal/registry"
+)
+
+// builtinBody is the spec's template when templates/default.md is missing.
+const builtinBody = "## Context\n\n## Technical Details & Observations\n\n## Tracker Promotion Draft\n"
+
+// Ticket is the show record for one Ticket file.
+type Ticket struct {
+	ID          string
+	Repo        string
+	Title       string
+	Status      string
+	Priority    string
+	Tags        []string
+	Branch      string
+	ExternalID  string
+	ExternalURL string
+	CreatedAt   string
+	UpdatedAt   string
+	Body        string
+	Path        string
+	// Warning is empty when the checkout matches the Repo, or when there is no checkout.
+	// It is not written into the Ticket file.
+	Warning string
+}
+
+type frontmatter struct {
+	ID          string   `yaml:"id"`
+	Repo        string   `yaml:"repo"`
+	Title       string   `yaml:"title"`
+	Status      string   `yaml:"status"`
+	Priority    string   `yaml:"priority,omitempty"`
+	Tags        []string `yaml:"tags,omitempty"`
+	Branch      string   `yaml:"branch,omitempty"`
+	ExternalID  string   `yaml:"external_id,omitempty"`
+	ExternalURL string   `yaml:"external_url,omitempty"`
+	CreatedAt   string   `yaml:"created_at"`
+	UpdatedAt   string   `yaml:"updated_at"`
+}
+
+// Create allocates the next Ticket for repoID and writes its file.
+// The lock covers the next_id update and the file write. A failed file write
+// still consumes the sequence.
+func Create(home, repoID, title string) (Ticket, error) {
+	title, err := normalizeTitle(title)
+	if err != nil {
+		return Ticket{}, err
+	}
+	if _, err := os.Stat(filepath.Join(home, "repos.toml")); errors.Is(err, os.ErrNotExist) {
+		return Ticket{}, pkerr.New(pkerr.NotFound, fmt.Sprintf("unknown repo %q", repoID))
+	} else if err != nil {
+		return Ticket{}, err
+	}
+	tkt, gitURL, err := allocate(home, repoID, title)
+	if err != nil {
+		return Ticket{}, err
+	}
+	tkt.Warning = checkoutWarning(tkt.Repo, gitURL)
+	return tkt, nil
+}
+
+func allocate(home, repoID, title string) (tkt Ticket, gitURL string, err error) {
+	unlock, err := registry.Lock(home)
+	if err != nil {
+		return Ticket{}, "", err
+	}
+	defer func() {
+		if uerr := unlock(); uerr != nil {
+			if err != nil {
+				err = fmt.Errorf("%w (also unlocking: %v)", err, uerr)
+				return
+			}
+			err = uerr
+		}
+	}()
+
+	repos, err := registry.Load(home)
+	if err != nil {
+		return Ticket{}, "", err
+	}
+	idx := -1
+	for i := range repos {
+		if repos[i].ID == repoID {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		return Ticket{}, "", pkerr.New(pkerr.NotFound, fmt.Sprintf("unknown repo %q", repoID))
+	}
+
+	body, err := ensureTemplate(home)
+	if err != nil {
+		return Ticket{}, "", err
+	}
+
+	repo := repos[idx]
+	seq := repo.NextID
+	repos[idx].NextID = seq + 1
+	if err = registry.Save(home, repos); err != nil {
+		return Ticket{}, "", err
+	}
+
+	id := CanonicalID(repo.ID, seq)
+	stamp := time.Now().Truncate(time.Second).Format("2006-01-02T15:04:05-07:00")
+	tkt = Ticket{
+		ID:        id,
+		Repo:      repo.ID,
+		Title:     title,
+		Status:    "open",
+		CreatedAt: stamp,
+		UpdatedAt: stamp,
+		Body:      string(body),
+		Path:      path.Join("issues", repo.ID, id+".md"),
+	}
+	data, err := render(tkt, body)
+	if err != nil {
+		return Ticket{}, "", err
+	}
+	dir := filepath.Join(home, "issues")
+	repoDir := filepath.Join(dir, repo.ID)
+	if err = mkdir0700(dir); err != nil {
+		return Ticket{}, "", err
+	}
+	if err = mkdir0700(repoDir); err != nil {
+		return Ticket{}, "", err
+	}
+	if err = registry.WriteAtomic(filepath.Join(repoDir, tkt.ID+".md"), data); err != nil {
+		return Ticket{}, "", err
+	}
+	return tkt, repo.GitURL, nil
+}
+
+func normalizeTitle(title string) (string, error) {
+	if strings.ContainsAny(title, "\r\n") {
+		return "", pkerr.New(pkerr.Invalid, "title contains a newline")
+	}
+	title = strings.TrimSpace(title)
+	if title == "" {
+		return "", pkerr.New(pkerr.Invalid, "title is empty")
+	}
+	return title, nil
+}
+
+func checkoutWarning(repoID, gitURL string) string {
+	out, err := gitOutput("rev-parse", "--is-inside-work-tree")
+	if err != nil || strings.TrimSpace(out) != "true" {
+		return ""
+	}
+	remoteOut, err := gitOutput("remote")
+	if err != nil {
+		return ""
+	}
+	want, err := giturl.ComparisonKey(gitURL)
+	if err != nil {
+		return ""
+	}
+	for _, name := range splitLines(remoteOut) {
+		urlOut, err := gitOutput("remote", "get-url", name)
+		if err != nil {
+			return ""
+		}
+		key, err := giturl.ComparisonKey(strings.TrimSpace(urlOut))
+		if err != nil {
+			continue
+		}
+		if key == want {
+			return ""
+		}
+	}
+	return fmt.Sprintf("checkout remotes do not match %s (%s)", repoID, gitURL)
+}
+
+func gitOutput(args ...string) (string, error) {
+	cmd := exec.Command("git", args...)
+	out, err := cmd.Output()
+	if err != nil {
+		return "", err
+	}
+	return string(out), nil
+}
+
+func splitLines(s string) []string {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return nil
+	}
+	parts := strings.Split(s, "\n")
+	lines := make([]string, 0, len(parts))
+	for _, line := range parts {
+		line = strings.TrimSpace(line)
+		if line != "" {
+			lines = append(lines, line)
+		}
+	}
+	return lines
+}
+
+func render(tkt Ticket, body []byte) ([]byte, error) {
+	raw, err := yaml.Marshal(frontmatter{
+		ID:        tkt.ID,
+		Repo:      tkt.Repo,
+		Title:     tkt.Title,
+		Status:    tkt.Status,
+		CreatedAt: tkt.CreatedAt,
+		UpdatedAt: tkt.UpdatedAt,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if len(raw) == 0 || raw[len(raw)-1] != '\n' {
+		raw = append(raw, '\n')
+	}
+	var buf bytes.Buffer
+	buf.WriteString("---\n")
+	buf.Write(raw)
+	buf.WriteString("---\n\n")
+	buf.Write(body)
+	return buf.Bytes(), nil
+}
+
+func ensureTemplate(home string) ([]byte, error) {
+	dir := filepath.Join(home, "templates")
+	tmpl := filepath.Join(dir, "default.md")
+	data, err := os.ReadFile(tmpl)
+	if err == nil {
+		return data, nil
+	}
+	if !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	if err := mkdir0700(dir); err != nil {
+		return nil, err
+	}
+	if err := registry.WriteAtomic(tmpl, []byte(builtinBody)); err != nil {
+		return nil, err
+	}
+	return []byte(builtinBody), nil
+}
+
+func mkdir0700(dir string) error {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	return os.Chmod(dir, 0o700)
+}

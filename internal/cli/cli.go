@@ -11,6 +11,7 @@ import (
 
 	"github.com/geraldthewes/parkway/internal/pkerr"
 	"github.com/geraldthewes/parkway/internal/registry"
+	"github.com/geraldthewes/parkway/internal/ticket"
 )
 
 // Run executes one pk invocation.
@@ -24,13 +25,41 @@ func Run(args []string, env []string, stdout, stderr io.Writer) int {
 	switch args[0] {
 	case "repo":
 		return runRepo(args[1:], env, stdout, stderr, asJSON)
-	case "new", "list", "show", "update", "search", "promote", "reindex":
+	case "new":
+		return runNew(args[1:], env, stdout, stderr, asJSON)
+	case "list", "show", "update", "search", "promote", "reindex":
 		msg := fmt.Sprintf("pk %s: not implemented\n\n%s", args[0], usageText())
 		return fail(stdout, stderr, asJSON, pkerr.New(pkerr.Usage, msg))
 	default:
 		msg := fmt.Sprintf("pk %s: unknown command\n\n%s", args[0], usageText())
 		return fail(stdout, stderr, asJSON, pkerr.New(pkerr.Usage, msg))
 	}
+}
+
+func runNew(args []string, env []string, stdout, stderr io.Writer, asJSON bool) int {
+	repoID, title, err := parseNew(args)
+	if err != nil {
+		msg := fmt.Sprintf("%s\n\n%s", err.Error(), usageText())
+		return fail(stdout, stderr, asJSON, pkerr.New(pkerr.Usage, msg))
+	}
+	home, err := homeFrom(env)
+	if err != nil {
+		return fail(stdout, stderr, asJSON, err)
+	}
+	tkt, err := ticket.Create(home, repoID, title)
+	if err != nil {
+		return fail(stdout, stderr, asJSON, err)
+	}
+	var warnings []string
+	if tkt.Warning != "" {
+		fmt.Fprintf(stderr, "warning: %s\n", tkt.Warning)
+		warnings = []string{tkt.Warning}
+	}
+	if asJSON {
+		return writeOK(stdout, stderr, warnings, ticketData{Ticket: showJSON(tkt)})
+	}
+	fmt.Fprintf(stdout, "%s\n", tkt.ID)
+	return 0
 }
 
 func runRepo(args []string, env []string, stdout, stderr io.Writer, asJSON bool) int {
@@ -116,15 +145,64 @@ type repoJSON struct {
 }
 
 func writeSuccess(stdout, stderr io.Writer, repo registry.Repo) int {
-	env := envelope{
-		OK:       true,
-		Warnings: []string{},
-		Data: repoData{Repo: repoJSON{
-			ID:     repo.ID,
-			GitURL: repo.GitURL,
-			NextID: repo.NextID,
-		}},
+	return writeOK(stdout, stderr, nil, repoData{Repo: repoJSON{
+		ID:     repo.ID,
+		GitURL: repo.GitURL,
+		NextID: repo.NextID,
+	}})
+}
+
+type ticketData struct {
+	Ticket showObject `json:"ticket"`
+}
+
+type showObject struct {
+	ID          string   `json:"id"`
+	Repo        string   `json:"repo"`
+	Title       string   `json:"title"`
+	Status      string   `json:"status"`
+	Priority    *string  `json:"priority"`
+	Tags        []string `json:"tags"`
+	Branch      *string  `json:"branch"`
+	ExternalID  *string  `json:"external_id"`
+	ExternalURL *string  `json:"external_url"`
+	CreatedAt   string   `json:"created_at"`
+	UpdatedAt   string   `json:"updated_at"`
+	Body        string   `json:"body"`
+	Path        string   `json:"path"`
+}
+
+func showJSON(tkt ticket.Ticket) showObject {
+	tags := tkt.Tags
+	if tags == nil {
+		tags = []string{}
 	}
+	return showObject{
+		ID:          tkt.ID,
+		Repo:        tkt.Repo,
+		Title:       tkt.Title,
+		Status:      tkt.Status,
+		Priority:    optional(tkt.Priority),
+		Tags:        tags,
+		Branch:      optional(tkt.Branch),
+		ExternalID:  optional(tkt.ExternalID),
+		ExternalURL: optional(tkt.ExternalURL),
+		CreatedAt:   tkt.CreatedAt,
+		UpdatedAt:   tkt.UpdatedAt,
+		Body:        tkt.Body,
+		Path:        tkt.Path,
+	}
+}
+
+func optional(v string) *string {
+	if v == "" {
+		return nil
+	}
+	return &v
+}
+
+func writeOK(stdout, stderr io.Writer, warnings []string, data any) int {
+	env := envelope{OK: true, Warnings: warnings, Data: data}
 	if err := writeJSON(stdout, env); err != nil {
 		fmt.Fprintln(stderr, err.Error())
 		return 1
@@ -189,6 +267,32 @@ func envGet(env []string, key string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+func parseNew(args []string) (string, string, error) {
+	var repoID, title string
+	n := 0
+	for _, a := range args {
+		if strings.HasPrefix(a, "--") {
+			return "", "", fmt.Errorf("pk new: unknown flag %s", a)
+		}
+		switch n {
+		case 0:
+			repoID = a
+		case 1:
+			title = a
+		default:
+			return "", "", errors.New("pk new: unexpected argument")
+		}
+		n++
+	}
+	if n < 1 {
+		return "", "", errors.New("pk new: repo is required")
+	}
+	if n < 2 {
+		return "", "", errors.New("pk new: title is required")
+	}
+	return repoID, title, nil
 }
 
 func parseRepoAdd(args []string) (string, string, error) {
