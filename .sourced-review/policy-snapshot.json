@@ -1,0 +1,88 @@
+{
+  "version": 1,
+  "documents": [
+    {
+      "path": "docs/spec.md",
+      "scope": [
+        "cmd/**",
+        "internal/**",
+        "go.mod",
+        "go.sum",
+        "README.md",
+        "docs/spec.md",
+        "docs/prd.md",
+        "GLOSSARY.md",
+        ".github/**"
+      ],
+      "references": [
+        "GLOSSARY.md",
+        "docs/prd.md"
+      ],
+      "sha256": "55a9a450852c97b516444f362b1cde4a7a0df53b2fbc09a4d4ed1f50e53f0024",
+      "rules": {
+        "pk.acceptance": "ae01aa6bba955906982424b6d4168f717fc429b53987a6b080b3dc49ee8b5084",
+        "pk.benchmark-ci": "eae56bda087c6a1667d8c8bebf2631bb9ea2532e6a502b4561a7d4dd2ebb6162",
+        "pk.benchmark": "5d0a5ab0dc856671ff477ede85b2679b9fce6cdafbf5508c3b89c80c58363905",
+        "pk.cli-contract": "7fe0e17bef5230085e26dd49a7cfba1ca6d0764658b86a3b79e9119f86885cd0",
+        "pk.home-layout": "6cfafa097c6e410b920935c1b18027d32128586c221702d79a0f7b292e284c41",
+        "pk.index": "b08c770eca4936348db1ec1ca851fd5e97aeb5d9e290e2d2ce49d1b0a73f4972",
+        "pk.latency": "8a53226cf881196a94fd4efb1f4fed2673bae62ce29f610573a7165c53b84131",
+        "pk.list": "3d63797264a48eb9df9d40a1f78f046e991c7acea1d7590a3652b8663f5ecc93",
+        "pk.new": "d54eae0bc61b1f099508718bbbe388c850844edfba8860610efe6a85bf811ff3",
+        "pk.no-network": "a3a9f804825e26f8b2baad78945b54631b4538d21bc988fa7386a7ee9d6e52b1",
+        "pk.out-of-v1": "8ddc8e0b4c51327d5a873a3b4a61002bc8352ca0cad186e2e2334705bd023c8c",
+        "pk.promote": "0155f743b3cd3df878e29bba443e0b1f4aae4884c243024928aa6ccbb0e446a7",
+        "pk.readme": "52a0bdb39508ae438ea0e8b775789de7f5255e65e4791b6bd5b6fe296cbd5aa7",
+        "pk.reindex": "935fcfd97f69f00602fbeab917fd4c3f7712c9a4594f04f860719ff0e7af5e36",
+        "pk.repo-add-command": "aa9c7c9624fc841d1845b060b0b8c2a20ea1c6529d5d9a055509707e70b3b81d",
+        "pk.repo-add-outcomes": "b5bde82b4437dbf2a47daf239e7a69e6af6e8cd511ccf1f34800a9503d206f5b",
+        "pk.repo-id": "936d9a65c1992e6b357a0719737220fe69ba62eefc047e6bc1da0ed79df4229b",
+        "pk.repo-list": "896a0d1e41b7253744efdf418bcd3f7a401a9ab9cd216fc17d2618a63ef13f73",
+        "pk.repo-registry": "15c2daf9c2665029b74cbf795706a7685fbdddfe57c373bbb54a0efa290203f3",
+        "pk.runtime-build": "6ac364cfa077489b3d65eb3f05e66fb2bceac68041a7cba7887d947cfa7c88b6",
+        "pk.search": "b992e6da892ca8c87d4f7a4478b896c23710d831f1f9ea2b4ae05111ab5810e5",
+        "pk.show": "9023ab3dc928aeb0c9eddd589601a239acc727829628dd4c98e35f661bf47853",
+        "pk.spec-authority": "2ebfe30b8c1f8b4816f119252b8a7f2e36936bd23b4a254e3527990382a9f328",
+        "pk.status": "c6d3a910be5810c3c6de54ab7d49fc8f9411b41cce91aba029ca338cda61a195",
+        "pk.tests-cover-spec": "b1fb9f3e752e376aca11a60f06f2865c10f3cbdc50e8345970e1ad2071aa2b40",
+        "pk.tests-pass": "d85fa42d98f8565dc6c80412d73631a2d8e348ade0b3afb9c05b99b9c14be31e",
+        "pk.ticket-body": "44409d881395fdb2040ab018f027d2868962c0ba4fe24e6a86e4895131b6fcdd",
+        "pk.ticket-frontmatter": "d4c504bb64e0d180ab8bf4d85f94003026d86b933500a7892d70e1c9ce4a88cd",
+        "pk.ticket-id": "720372982f923cabd1bdc37e4a05f4cceff0ac3e475ae78a38704f476047f23e",
+        "pk.ticket-parse": "abd21705290229efcd5fb3c6bc4b2efcbc21ef5e17ec899721a6ecd7c6d779f0",
+        "pk.update": "80674771d15ec371975b91d47ae9a7a5daba1950ea9a3a8bdf250ad6f7872814",
+        "pk.url-key": "79be341145e034605d62e3cd1e03c09284819570b9b26b52d4bd7d7d31a52860",
+        "pk.v1-shape": "467d38794d282c0d9aade1990d5abe852152a73ef900a787b0adefdde12b7b93",
+        "pk.vet-passes": "d8909a9a2f7ed4c8bc58b28668c025c3bece00e65d001bf6e5188ec4a1e11630",
+        "pk.writes": "887aaa03561d35a0cb5b187418d81fbb684424966aeba8051dfb7f254e63507a"
+      }
+    },
+    {
+      "path": "GLOSSARY.md",
+      "scope": [
+        "cmd/**",
+        "internal/**",
+        "README.md",
+        "docs/spec.md",
+        "GLOSSARY.md"
+      ],
+      "references": [],
+      "sha256": "ea1ea4d1c3f55ce9bff577234ebe4beb2250f90c77ecb303056d97aa826602d9",
+      "rules": {
+        "pk.glossary": "19305d425388e755953948b3ffa077ffeddb3b00fd1b01015b90becf6ee7a86e"
+      }
+    },
+    {
+      "path": "docs/prd.md",
+      "scope": [
+        "cmd/**",
+        "internal/**"
+      ],
+      "references": [],
+      "sha256": "b1b2dc9b400daa698752a1aa7868518a1872049a3fd90f5d2d85271d29d179c9",
+      "rules": {
+        "pk.no-daemon": "4cca3f6de215b87997e0129542ed03102f38c7f35d44dcabd9ab1864b3ff9e62"
+      }
+    }
+  ]
+}

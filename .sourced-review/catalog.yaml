@@ -1,0 +1,28 @@
+version: 1
+name: parkway
+policy_documents:
+  - docs/spec.md
+  - docs/prd.md
+  - GLOSSARY.md
+overrides: []
+checks:
+  - id: go-vet
+    argv: [go, vet, ./...]
+    scope: ["**/*.go", "go.mod", "go.sum"]
+    trigger: review
+    required: true
+    timeout: 600
+    phase: before_review
+    covers: ["**/*.go"]
+    excludes: []
+    coverage_inputs: {}
+  - id: go-test
+    argv: [go, test, ./...]
+    scope: ["**/*.go", "go.mod", "go.sum"]
+    trigger: review
+    required: true
+    timeout: 600
+    phase: after_review
+    covers: ["**/*.go"]
+    excludes: []
+    coverage_inputs: {}

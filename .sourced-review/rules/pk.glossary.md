@@ -1,0 +1,20 @@
+---
+id: "pk.glossary"
+skill: "practices"
+scope:
+  - "cmd/**/*.go"
+  - "internal/**/*.go"
+  - "README.md"
+  - "docs/spec.md"
+level: "mandatory"
+source: "GLOSSARY.md:9-57"
+coverage_unit: "file"
+exceptions:
+  - "The stored status values are `open`, `in-progress`, `completed`, and `closed`, and Review is not a stored value."
+  - "The command name `pk promote` is required."
+  - "The spec uses checkout for the git working directory where `pk new` compares remotes; that directory is not a Repo."
+  - "Code that builds `issues/<repo>/<canonical-id>.md` may name that path; the Ticket id stays the canonical id."
+  - "Naming a rejected synonym in order to forbid it is the glossary avoid-list and the spec's difference table."
+---
+
+Use the glossary's terms. Ticket, not issue, task, bug, note, or card. Repo, not worktree, checkout, or project. Branch, not worktree. External ticket, not promotion or issue. Ticket id, not slug or filename. Priority is the optional urgency low, medium, high, or critical, not severity. Tag, not default tag. Open, not parked, ready, or backlog. Review is deciding whether an Open Ticket should be worked or Closed, not ready or triage. In progress, not promoted or active. Completed, not closed, done, or archived. Closed, not completed, archived, or deleted.
