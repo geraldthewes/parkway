@@ -35,7 +35,9 @@ func Run(args []string, env []string, stdout, stderr io.Writer) int {
 		return runReindex(args[1:], env, stdout, stderr, asJSON)
 	case "update":
 		return runUpdate(args[1:], env, stdout, stderr, asJSON)
-	case "search", "promote":
+	case "search":
+		return runSearch(args[1:], env, stdout, stderr, asJSON)
+	case "promote":
 		msg := fmt.Sprintf("pk %s: not implemented\n\n%s", args[0], usageText())
 		return fail(stdout, stderr, asJSON, pkerr.New(pkerr.Usage, msg))
 	default:
@@ -133,7 +135,7 @@ func valuedFlag(a string) bool {
 	switch a {
 	case "--git-url", "--status", "--tag", "--priority",
 		"--title", "--add-tag", "--remove-tag", "--branch",
-		"--external-id", "--external-url", "--append":
+		"--external-id", "--external-url", "--append", "--repo":
 		return true
 	default:
 		return false
