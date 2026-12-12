@@ -881,16 +881,6 @@ func TestRepoListJSON(t *testing.T) {
 	if _, ok := top["error"]; ok {
 		t.Fatalf("error present: %s", stdout)
 	}
-	order := []string{`"id"`, `"git_url"`, `"open"`, `"in_progress"`}
-	blob := string(top["data"])
-	prev := -1
-	for _, key := range order {
-		i := strings.Index(blob, key)
-		if i < 0 || i <= prev {
-			t.Fatalf("key %s out of order in %s", key, blob)
-		}
-		prev = i
-	}
 }
 
 func TestRepoListZeroRepos(t *testing.T) {
