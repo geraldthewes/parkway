@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path"
 	"path/filepath"
@@ -13,10 +14,10 @@ import (
 	"strings"
 	"time"
 
-	_ "modernc.org/sqlite"
-
 	"github.com/geraldthewes/parkway/internal/pkerr"
 	"github.com/geraldthewes/parkway/internal/ticket"
+
+	_ "modernc.org/sqlite"
 )
 
 // schema matches the spec tickets table, column for column.
@@ -66,7 +67,7 @@ type Store struct {
 // Open opens or creates $PARKWAY_HOME/index.sqlite.
 func Open(home string) (*Store, error) {
 	dbPath := filepath.Join(home, "index.sqlite")
-	db, err := sql.Open("sqlite", dbPath)
+	db, err := sql.Open("sqlite", sqliteDSN(dbPath))
 	if err != nil {
 		return nil, err
 	}
@@ -78,6 +79,26 @@ func Open(home string) (*Store, error) {
 		return nil, closeDB(db, err)
 	}
 	return &Store{db: db}, nil
+}
+
+// sqliteDSN is the modernc.org/sqlite v1.64.0 name for dbPath.
+// A plain filename is split at the first '?', so a path containing '?'
+// must be a file URI with that byte escaped. The busy timeout is how a
+// second pk process waits on the file lock instead of failing at once.
+func sqliteDSN(dbPath string) string {
+	const query = "_busy_timeout=5000"
+	slash := filepath.ToSlash(dbPath)
+	if filepath.IsAbs(dbPath) && !strings.HasPrefix(slash, "/") {
+		slash = "/" + slash
+	}
+	if strings.HasPrefix(slash, "/") {
+		return (&url.URL{Scheme: "file", Path: slash, RawQuery: query}).String()
+	}
+	parts := strings.Split(slash, "/")
+	for i, part := range parts {
+		parts[i] = url.PathEscape(part)
+	}
+	return "file:" + strings.Join(parts, "/") + "?" + query
 }
 
 // Close releases the database.
@@ -161,7 +182,6 @@ func (s *Store) List(repo string, statuses, tags, priorities []string) ([]Listed
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	statusOK := make(map[string]struct{}, len(statuses))
 	for _, status := range statuses {
 		statusOK[status] = struct{}{}
@@ -175,14 +195,14 @@ func (s *Store) List(repo string, statuses, tags, priorities []string) ([]Listed
 		var priority, branch, externalID sql.NullString
 		var tagsJSON string
 		var mtime int64
-		if err := rows.Scan(&item.ID, &item.Repo, &item.Seq, &item.Title, &item.Status, &priority, &tagsJSON, &branch, &externalID, &item.UpdatedAt, &mtime); err != nil {
-			return nil, err
+		if err = rows.Scan(&item.ID, &item.Repo, &item.Seq, &item.Title, &item.Status, &priority, &tagsJSON, &branch, &externalID, &item.UpdatedAt, &mtime); err != nil {
+			break
 		}
 		item.Priority = priority.String
 		item.Branch = branch.String
 		item.ExternalID = externalID.String
-		if err := json.Unmarshal([]byte(tagsJSON), &item.Tags); err != nil {
-			return nil, err
+		if err = json.Unmarshal([]byte(tagsJSON), &item.Tags); err != nil {
+			break
 		}
 		if item.Tags == nil {
 			item.Tags = []string{}
@@ -190,16 +210,20 @@ func (s *Store) List(repo string, statuses, tags, priorities []string) ([]Listed
 		if _, ok := statusOK[item.Status]; !ok || !hasAllTags(item.Tags, tags) || !priorityMatch(item.Priority, priorities) {
 			continue
 		}
-		when, err := recency(item.UpdatedAt, mtime)
+		var when time.Time
+		when, err = recency(item.UpdatedAt, mtime)
 		if err != nil {
-			return nil, err
+			break
 		}
 		ranked = append(ranked, struct {
 			item    Listed
 			recency time.Time
 		}{item: item, recency: when})
 	}
-	if err := rows.Err(); err != nil {
+	if err == nil {
+		err = rows.Err()
+	}
+	if err = closeRows(rows, err); err != nil {
 		return nil, err
 	}
 	sort.Slice(ranked, func(i, j int) bool {
@@ -227,13 +251,12 @@ func (s *Store) Counts() (map[string]StatusCounts, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	out := map[string]StatusCounts{}
 	for rows.Next() {
 		var repo, status string
 		var n int
-		if err := rows.Scan(&repo, &status, &n); err != nil {
-			return nil, err
+		if err = rows.Scan(&repo, &status, &n); err != nil {
+			break
 		}
 		item := out[repo]
 		switch status {
@@ -244,7 +267,10 @@ func (s *Store) Counts() (map[string]StatusCounts, error) {
 		}
 		out[repo] = item
 	}
-	if err := rows.Err(); err != nil {
+	if err == nil {
+		err = rows.Err()
+	}
+	if err = closeRows(rows, err); err != nil {
 		return nil, err
 	}
 	return out, nil
@@ -347,6 +373,9 @@ func (s *Store) syncOne(home, repo, id string) error {
 	return s.syncFiles(repo, []scanned{file}, true)
 }
 
+// scanRepo stats each ticket file in the repo. docs/spec.md requires that
+// before pk repo list answers, Parkway stats each file in scope. That
+// per-file stat is the cost of the rule; it is not a separate latency budget.
 func scanRepo(home, repo string) ([]scanned, error) {
 	dir := filepath.Join(home, "issues", repo)
 	entries, err := os.ReadDir(dir)
@@ -535,4 +564,15 @@ func closeDB(db *sql.DB, err error) error {
 		return fmt.Errorf("%w (also closing index: %v)", err, cerr)
 	}
 	return err
+}
+
+func closeRows(rows *sql.Rows, err error) error {
+	cerr := rows.Close()
+	if cerr == nil {
+		return err
+	}
+	if err == nil {
+		return cerr
+	}
+	return fmt.Errorf("%w (also closing rows: %v)", err, cerr)
 }
