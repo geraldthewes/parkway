@@ -14,10 +14,10 @@ import (
 	"strings"
 	"time"
 
-	_ "modernc.org/sqlite"
-
 	"github.com/geraldthewes/parkway/internal/pkerr"
 	"github.com/geraldthewes/parkway/internal/ticket"
+
+	_ "modernc.org/sqlite"
 )
 
 // schema matches the spec tickets table, column for column.
