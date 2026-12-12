@@ -182,7 +182,6 @@ func (s *Store) List(repo string, statuses, tags, priorities []string) ([]Listed
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	statusOK := make(map[string]struct{}, len(statuses))
 	for _, status := range statuses {
 		statusOK[status] = struct{}{}
@@ -196,14 +195,14 @@ func (s *Store) List(repo string, statuses, tags, priorities []string) ([]Listed
 		var priority, branch, externalID sql.NullString
 		var tagsJSON string
 		var mtime int64
-		if err := rows.Scan(&item.ID, &item.Repo, &item.Seq, &item.Title, &item.Status, &priority, &tagsJSON, &branch, &externalID, &item.UpdatedAt, &mtime); err != nil {
-			return nil, err
+		if err = rows.Scan(&item.ID, &item.Repo, &item.Seq, &item.Title, &item.Status, &priority, &tagsJSON, &branch, &externalID, &item.UpdatedAt, &mtime); err != nil {
+			break
 		}
 		item.Priority = priority.String
 		item.Branch = branch.String
 		item.ExternalID = externalID.String
-		if err := json.Unmarshal([]byte(tagsJSON), &item.Tags); err != nil {
-			return nil, err
+		if err = json.Unmarshal([]byte(tagsJSON), &item.Tags); err != nil {
+			break
 		}
 		if item.Tags == nil {
 			item.Tags = []string{}
@@ -211,16 +210,20 @@ func (s *Store) List(repo string, statuses, tags, priorities []string) ([]Listed
 		if _, ok := statusOK[item.Status]; !ok || !hasAllTags(item.Tags, tags) || !priorityMatch(item.Priority, priorities) {
 			continue
 		}
-		when, err := recency(item.UpdatedAt, mtime)
+		var when time.Time
+		when, err = recency(item.UpdatedAt, mtime)
 		if err != nil {
-			return nil, err
+			break
 		}
 		ranked = append(ranked, struct {
 			item    Listed
 			recency time.Time
 		}{item: item, recency: when})
 	}
-	if err := rows.Err(); err != nil {
+	if err == nil {
+		err = rows.Err()
+	}
+	if err = closeRows(rows, err); err != nil {
 		return nil, err
 	}
 	sort.Slice(ranked, func(i, j int) bool {
@@ -248,13 +251,12 @@ func (s *Store) Counts() (map[string]StatusCounts, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	out := map[string]StatusCounts{}
 	for rows.Next() {
 		var repo, status string
 		var n int
-		if err := rows.Scan(&repo, &status, &n); err != nil {
-			return nil, err
+		if err = rows.Scan(&repo, &status, &n); err != nil {
+			break
 		}
 		item := out[repo]
 		switch status {
@@ -265,7 +267,10 @@ func (s *Store) Counts() (map[string]StatusCounts, error) {
 		}
 		out[repo] = item
 	}
-	if err := rows.Err(); err != nil {
+	if err == nil {
+		err = rows.Err()
+	}
+	if err = closeRows(rows, err); err != nil {
 		return nil, err
 	}
 	return out, nil
@@ -556,4 +561,15 @@ func closeDB(db *sql.DB, err error) error {
 		return fmt.Errorf("%w (also closing index: %v)", err, cerr)
 	}
 	return err
+}
+
+func closeRows(rows *sql.Rows, err error) error {
+	cerr := rows.Close()
+	if cerr == nil {
+		return err
+	}
+	if err == nil {
+		return cerr
+	}
+	return fmt.Errorf("%w (also closing rows: %v)", err, cerr)
 }
