@@ -1,0 +1,59 @@
+package cli_test
+
+import (
+	"bytes"
+	"fmt"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/geraldthewes/parkway/internal/cli"
+)
+
+// BenchmarkList and BenchmarkShow time the real pk list and pk show paths
+// over 5,000 tickets, including index sync. go test does not run them; there
+// is no wall-clock gate.
+func BenchmarkList(b *testing.B) {
+	home := benchTicketHome(b)
+	env := []string{"PARKWAY_HOME=" + home}
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		var stdout, stderr bytes.Buffer
+		if code := cli.Run([]string{"list", "jobforge"}, env, &stdout, &stderr); code != 0 {
+			b.Fatalf("list exit %d\n%s", code, stderr.String())
+		}
+	}
+}
+
+func BenchmarkShow(b *testing.B) {
+	home := benchTicketHome(b)
+	env := []string{"PARKWAY_HOME=" + home}
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		var stdout, stderr bytes.Buffer
+		if code := cli.Run([]string{"show", "jobforge-0001"}, env, &stdout, &stderr); code != 0 {
+			b.Fatalf("show exit %d\n%s", code, stderr.String())
+		}
+	}
+}
+
+func benchTicketHome(b *testing.B) string {
+	b.Helper()
+	home := b.TempDir()
+	if err := os.MkdirAll(filepath.Join(home, "issues", "jobforge"), 0o700); err != nil {
+		b.Fatal(err)
+	}
+	const repos = "[[repos]]\nid = \"jobforge\"\ngit_url = \"git@github.com:org/jobforge.git\"\nnext_id = 5001\n"
+	if err := os.WriteFile(filepath.Join(home, "repos.toml"), []byte(repos), 0o600); err != nil {
+		b.Fatal(err)
+	}
+	const stamp = "2026-12-10T12:20:00-05:00"
+	for seq := 1; seq <= 5000; seq++ {
+		id := fmt.Sprintf("jobforge-%04d", seq)
+		body := fmt.Sprintf("---\nid: %s\nrepo: jobforge\ntitle: T\nstatus: open\ncreated_at: %s\nupdated_at: %s\n---\n\n", id, stamp, stamp)
+		if err := os.WriteFile(filepath.Join(home, "issues", "jobforge", id+".md"), []byte(body), 0o600); err != nil {
+			b.Fatal(err)
+		}
+	}
+	return home
+}
