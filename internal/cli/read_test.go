@@ -43,7 +43,7 @@ func TestListWithoutRepoIsUsage(t *testing.T) {
 				}
 				env := decodeEnv(t, stdout)
 				if env.Error == nil || env.Error.Code != "usage" || !strings.Contains(env.Error.Message, "pk repo list") {
-					t.Fatalf("error = %+v", env.Error)
+					t.Fatalf("error = %+v, want code usage mentioning %q", env.Error, "pk repo list")
 				}
 				return
 			}
@@ -68,7 +68,7 @@ func TestListUnknownRepoIsNotFound(t *testing.T) {
 			t.Fatalf("stdout = %q, want empty", stdout)
 		}
 		if !strings.Contains(stderr, "missing") {
-			t.Fatalf("stderr = %q", stderr)
+			t.Fatalf("stderr = %q, want it to contain %q", stderr, "missing")
 		}
 		if _, err := os.Stat(home); !os.IsNotExist(err) {
 			t.Fatalf("unknown repo created PARKWAY_HOME: %v", err)
@@ -76,11 +76,11 @@ func TestListUnknownRepoIsNotFound(t *testing.T) {
 
 		stdout, stderr, code = runPK(t, home, "--json", "list", "missing")
 		if code != 1 || stderr != "" {
-			t.Fatalf("json exit %d\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
+			t.Fatalf("json exit %d, want 1\nstdout:\n%s\nstderr = %q, want empty", code, stdout, stderr)
 		}
 		env := decodeEnv(t, stdout)
 		if env.Error == nil || env.Error.Code != "not_found" || !strings.Contains(env.Error.Message, "missing") {
-			t.Fatalf("error = %+v", env.Error)
+			t.Fatalf("error = %+v, want code not_found mentioning %q", env.Error, "missing")
 		}
 	})
 
@@ -89,11 +89,11 @@ func TestListUnknownRepoIsNotFound(t *testing.T) {
 		addJobforge(t, home)
 		stdout, stderr, code := runPK(t, home, "--json", "list", "Jobforge")
 		if code != 1 || stderr != "" {
-			t.Fatalf("exit %d\n%s\n%s", code, stdout, stderr)
+			t.Fatalf("exit %d, want 1\nstdout:\n%s\nstderr = %q, want empty", code, stdout, stderr)
 		}
 		env := decodeEnv(t, stdout)
 		if env.Error == nil || env.Error.Code != "not_found" || !strings.Contains(env.Error.Message, "Jobforge") {
-			t.Fatalf("error = %+v", env.Error)
+			t.Fatalf("error = %+v, want code not_found mentioning %q", env.Error, "Jobforge")
 		}
 	})
 }
@@ -113,7 +113,7 @@ func TestShowFindsAnyDigitSpelling(t *testing.T) {
 				t.Fatalf("exit = %d, want 0\nstderr:\n%s", code, stderr)
 			}
 			if stderr != "" {
-				t.Fatalf("stderr = %q", stderr)
+				t.Fatalf("stderr = %q, want empty", stderr)
 			}
 			if stdout != want {
 				t.Fatalf("stdout = %q\nwant %q", stdout, want)
