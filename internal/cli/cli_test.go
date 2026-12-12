@@ -652,6 +652,10 @@ func TestDefaultHomeIsDotParkway(t *testing.T) {
 }
 
 func TestFailedWriteLeavesPreviousReposToml(t *testing.T) {
+	// Mode 0555 does not deny creates when the process is root (CAP_DAC_OVERRIDE).
+	if os.Geteuid() == 0 {
+		t.Skip("write denial depends on DAC, which euid 0 bypasses")
+	}
 	home := filepath.Join(t.TempDir(), "parkway")
 	if _, stderr, code := runPK(t, home, "repo", "add", "jobforge", "--git-url", "git@github.com:org/jobforge.git"); code != 0 {
 		t.Fatalf("add: %d\n%s", code, stderr)
@@ -834,9 +838,6 @@ func readRepos(t *testing.T, data []byte) []repoRow {
 func TestUnimplementedCommandIsUsage(t *testing.T) {
 	home := t.TempDir()
 	commands := [][]string{
-		{"repo", "list"},
-		{"list", "jobforge"},
-		{"show", "jobforge-0001"},
 		{"update", "jobforge-0001"},
 		{"search", "retry"},
 		{"promote", "jobforge-0001"},
