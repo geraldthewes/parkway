@@ -214,19 +214,9 @@ func splitLines(s string) []string {
 }
 
 func render(tkt Ticket, body []byte) ([]byte, error) {
-	raw, err := yaml.Marshal(frontmatter{
-		ID:        tkt.ID,
-		Repo:      tkt.Repo,
-		Title:     tkt.Title,
-		Status:    tkt.Status,
-		CreatedAt: tkt.CreatedAt,
-		UpdatedAt: tkt.UpdatedAt,
-	})
+	raw, err := marshalFront(tkt)
 	if err != nil {
 		return nil, err
-	}
-	if len(raw) == 0 || raw[len(raw)-1] != '\n' {
-		raw = append(raw, '\n')
 	}
 	var buf bytes.Buffer
 	buf.WriteString("---\n")
@@ -234,6 +224,38 @@ func render(tkt Ticket, body []byte) ([]byte, error) {
 	buf.WriteString("---\n\n")
 	buf.Write(body)
 	return buf.Bytes(), nil
+}
+
+// marshalFront writes frontmatter in canonical key order.
+// Unset priority, tags, branch, external_id, and external_url are omitted.
+func marshalFront(tkt Ticket) ([]byte, error) {
+	var buf bytes.Buffer
+	enc := yaml.NewEncoder(&buf)
+	enc.SetIndent(2)
+	err := enc.Encode(frontmatter{
+		ID:          tkt.ID,
+		Repo:        tkt.Repo,
+		Title:       tkt.Title,
+		Status:      tkt.Status,
+		Priority:    tkt.Priority,
+		Tags:        tkt.Tags,
+		Branch:      tkt.Branch,
+		ExternalID:  tkt.ExternalID,
+		ExternalURL: tkt.ExternalURL,
+		CreatedAt:   tkt.CreatedAt,
+		UpdatedAt:   tkt.UpdatedAt,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if err := enc.Close(); err != nil {
+		return nil, err
+	}
+	raw := buf.Bytes()
+	if len(raw) == 0 || raw[len(raw)-1] != '\n' {
+		raw = append(raw, '\n')
+	}
+	return raw, nil
 }
 
 func ensureTemplate(home string) ([]byte, error) {
