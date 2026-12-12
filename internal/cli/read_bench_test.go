@@ -25,6 +25,20 @@ func BenchmarkList(b *testing.B) {
 	}
 }
 
+// BenchmarkRepoList times pk repo list, which stats every ticket file
+// through SyncRepo. It runs only under go test -bench.
+func BenchmarkRepoList(b *testing.B) {
+	home := benchTicketHome(b)
+	env := []string{"PARKWAY_HOME=" + home}
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		var stdout, stderr bytes.Buffer
+		if code := cli.Run([]string{"repo", "list"}, env, &stdout, &stderr); code != 0 {
+			b.Fatalf("repo list exit %d\n%s", code, stderr.String())
+		}
+	}
+}
+
 func BenchmarkShow(b *testing.B) {
 	home := benchTicketHome(b)
 	env := []string{"PARKWAY_HOME=" + home}

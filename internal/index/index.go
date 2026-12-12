@@ -373,6 +373,9 @@ func (s *Store) syncOne(home, repo, id string) error {
 	return s.syncFiles(repo, []scanned{file}, true)
 }
 
+// scanRepo stats each ticket file in the repo. docs/spec.md requires that
+// before pk repo list answers, Parkway stats each file in scope. That
+// per-file stat is the cost of the rule; it is not a separate latency budget.
 func scanRepo(home, repo string) ([]scanned, error) {
 	dir := filepath.Join(home, "issues", repo)
 	entries, err := os.ReadDir(dir)
