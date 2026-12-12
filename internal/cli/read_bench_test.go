@@ -51,6 +51,25 @@ func BenchmarkShow(b *testing.B) {
 	}
 }
 
+// BenchmarkUpdate times pk update --status over 5,000 tickets. Iterations
+// alternate jobforge-0001 between in-progress and open so each measured
+// call writes. go test does not run it; there is no wall-clock gate.
+func BenchmarkUpdate(b *testing.B) {
+	home := benchTicketHome(b)
+	env := []string{"PARKWAY_HOME=" + home}
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		status := "in-progress"
+		if i%2 == 1 {
+			status = "open"
+		}
+		var stdout, stderr bytes.Buffer
+		if code := cli.Run([]string{"update", "jobforge-0001", "--status", status}, env, &stdout, &stderr); code != 0 {
+			b.Fatalf("update exit %d\n%s", code, stderr.String())
+		}
+	}
+}
+
 func benchTicketHome(b *testing.B) string {
 	b.Helper()
 	home := b.TempDir()
