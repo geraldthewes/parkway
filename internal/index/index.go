@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path"
 	"path/filepath"
@@ -66,7 +67,7 @@ type Store struct {
 // Open opens or creates $PARKWAY_HOME/index.sqlite.
 func Open(home string) (*Store, error) {
 	dbPath := filepath.Join(home, "index.sqlite")
-	db, err := sql.Open("sqlite", dbPath)
+	db, err := sql.Open("sqlite", sqliteDSN(dbPath))
 	if err != nil {
 		return nil, err
 	}
@@ -78,6 +79,26 @@ func Open(home string) (*Store, error) {
 		return nil, closeDB(db, err)
 	}
 	return &Store{db: db}, nil
+}
+
+// sqliteDSN is the modernc.org/sqlite v1.64.0 name for dbPath.
+// A plain filename is split at the first '?', so a path containing '?'
+// must be a file URI with that byte escaped. The busy timeout is how a
+// second pk process waits on the file lock instead of failing at once.
+func sqliteDSN(dbPath string) string {
+	const query = "_busy_timeout=5000"
+	slash := filepath.ToSlash(dbPath)
+	if filepath.IsAbs(dbPath) && !strings.HasPrefix(slash, "/") {
+		slash = "/" + slash
+	}
+	if strings.HasPrefix(slash, "/") {
+		return (&url.URL{Scheme: "file", Path: slash, RawQuery: query}).String()
+	}
+	parts := strings.Split(slash, "/")
+	for i, part := range parts {
+		parts[i] = url.PathEscape(part)
+	}
+	return "file:" + strings.Join(parts, "/") + "?" + query
 }
 
 // Close releases the database.
