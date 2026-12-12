@@ -87,6 +87,11 @@ func reindex(home string) (result reindexResult, err error) {
 		return reindexResult{}, err
 	}
 	warnings, changed := repairCounters(repos, files)
+	if changed {
+		if err = registry.Save(home, repos); err != nil {
+			return reindexResult{}, err
+		}
+	}
 	store, err := index.Open(home)
 	if err != nil {
 		return reindexResult{}, err
@@ -95,11 +100,6 @@ func reindex(home string) (result reindexResult, err error) {
 	err = closeIndex(store, err)
 	if err != nil {
 		return reindexResult{}, err
-	}
-	if changed {
-		if err = registry.Save(home, repos); err != nil {
-			return reindexResult{}, err
-		}
 	}
 	return reindexResult{tickets: len(files), repos: len(repos), warnings: warnings}, nil
 }

@@ -197,6 +197,37 @@ func TestReindexRepairFeedsNewPastHandWrittenFile(t *testing.T) {
 	}
 }
 
+func TestReindexIndexFailureDoesNotReuseHandWrittenID(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "parkway")
+	outsideCheckout(t)
+	addJobforge(t, home)
+	setNextID(t, home, "jobforge", 50)
+	hand := writeTicket(t, home, ticketDoc{
+		ID: "jobforge-0050", Repo: "jobforge", Title: "Hand written", Status: "open",
+		CreatedAt: stamp, UpdatedAt: stamp, Body: "body\n",
+	})
+	before := mustRead(t, hand)
+	if err := os.Mkdir(filepath.Join(home, "index.sqlite"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	stdout, stderr, code := runPK(t, home, "reindex")
+	if code == 0 {
+		t.Fatalf("exit = 0, want failure\nstdout:\n%s\nstderr:\n%s", stdout, stderr)
+	}
+	if got := nextID(t, home, "jobforge"); got != 51 {
+		t.Fatalf("next_id = %d, want 51", got)
+	}
+
+	stdout, stderr, code = runPK(t, home, "new", "jobforge", "After index failure")
+	if code != 0 || stderr != "" || stdout != "jobforge-0051\n" {
+		t.Fatalf("new = %q exit %d\n%s", stdout, code, stderr)
+	}
+	if after := mustRead(t, hand); !bytes.Equal(before, after) {
+		t.Fatalf("jobforge-0050.md changed\nbefore:\n%s\nafter:\n%s", before, after)
+	}
+}
+
 func TestReindexDoesNotLowerCounter(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "parkway")
 	addJobforge(t, home)
