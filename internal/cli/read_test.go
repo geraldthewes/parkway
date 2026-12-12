@@ -466,24 +466,34 @@ func TestListOrdersByRecencyThenSequence(t *testing.T) {
 		"jobforge-9999\topen\t-\tOlder\n" +
 		"jobforge-10000\topen\t-\tOldestSeq\n"
 	if stdout != want {
-		t.Fatalf("stdout = %q\nwant %q", stdout, want)
+		t.Errorf("stdout = %q\nwant %q", stdout, want)
 	}
 
 	stdout, stderr, code = runPK(t, home, "list", "jobforge", "--status", "completed")
-	if code != 0 || stderr != "" || stdout != "jobforge-0003\tcompleted\t-\tHidden\n" {
-		t.Fatalf("completed stdout = %q exit %d\n%s", stdout, code, stderr)
+	if code != 0 || stderr != "" {
+		t.Fatalf("completed exit %d\n%s", code, stderr)
+	}
+	const completed = "jobforge-0003\tcompleted\t-\tHidden\n"
+	if stdout != completed {
+		t.Errorf("completed stdout = %q\nwant %q", stdout, completed)
 	}
 
 	stdout, stderr, code = runPK(t, home, "list", "jobforge", "--status", "completed", "--status", "closed")
 	const both = "jobforge-0003\tcompleted\t-\tHidden\njobforge-0004\tclosed\t-\tClosed\n"
-	if code != 0 || stderr != "" || stdout != both {
-		t.Fatalf("replaced stdout = %q exit %d\n%s", stdout, code, stderr)
+	if code != 0 || stderr != "" {
+		t.Fatalf("replaced exit %d\n%s", code, stderr)
+	}
+	if stdout != both {
+		t.Errorf("replaced stdout = %q\nwant %q", stdout, both)
 	}
 
 	stdout, stderr, code = runPK(t, home, "list", "jobforge", "--status", "open")
 	const opens = "jobforge-0006\topen\t-\tUpdatedWins\njobforge-0002\topen\t-\tNewest\njobforge-9999\topen\t-\tOlder\njobforge-10000\topen\t-\tOldestSeq\n"
-	if code != 0 || stderr != "" || stdout != opens {
-		t.Fatalf("open stdout = %q exit %d\n%s", stdout, code, stderr)
+	if code != 0 || stderr != "" {
+		t.Fatalf("open exit %d\n%s", code, stderr)
+	}
+	if stdout != opens {
+		t.Errorf("open stdout = %q\nwant %q", stdout, opens)
 	}
 }
 
@@ -763,7 +773,7 @@ func TestListDoesNotSkipUnreadableTicket(t *testing.T) {
 	}
 	env := decodeEnv(t, stdout)
 	if env.Error == nil || env.Error.Code != "parse" || !strings.Contains(env.Error.Message, "issues/jobforge/jobforge-0002.md") {
-		t.Fatalf("error = %+v", env.Error)
+		t.Errorf("error = %+v, want code parse naming %q", env.Error, "issues/jobforge/jobforge-0002.md")
 	}
 }
 
