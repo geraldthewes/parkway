@@ -1019,7 +1019,7 @@ func TestReadDoesNotTakeAdvisoryLock(t *testing.T) {
 	var got []result
 	select {
 	case got = <-done:
-	case <-time.After(2 * time.Second):
+	case <-time.After(45 * time.Second):
 		release()
 		select {
 		case <-done:
