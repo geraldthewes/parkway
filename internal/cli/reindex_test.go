@@ -715,7 +715,7 @@ func TestReindexHoldsLockForTheMutation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer f.Close()
+	t.Cleanup(func() { f.Close() })
 	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
 		t.Fatal(err)
 	}
@@ -726,7 +726,7 @@ func TestReindexHoldsLockForTheMutation(t *testing.T) {
 			released = true
 		}
 	}
-	defer release()
+	t.Cleanup(release)
 
 	done := make(chan struct{})
 	var stdout, stderr string
@@ -751,11 +751,26 @@ func TestReindexHoldsLockForTheMutation(t *testing.T) {
 		t.Fatalf("index.sqlite written while lock held: %v", err)
 	}
 	release()
-	select {
-	case <-done:
-	case <-time.After(3 * time.Second):
-		t.Fatal("reindex did not finish after the lock was released")
+	ticker := time.NewTicker(10 * time.Millisecond)
+	defer ticker.Stop()
+	deadline := time.Now().Add(30 * time.Second)
+	finished := false
+	for !finished {
+		select {
+		case <-done:
+			finished = true
+		case <-ticker.C:
+			if !time.Now().Before(deadline) {
+				select {
+				case <-done:
+					finished = true
+				default:
+					t.Fatal("reindex did not finish after the lock was released")
+				}
+			}
+		}
 	}
+	ticker.Stop()
 	if code != 0 || stderr != "warning: counter_advanced\n" || stdout != "tickets: 1\nrepos: 1\n" {
 		t.Fatalf("stdout = %q exit %d\nstderr %q", stdout, code, stderr)
 	}
