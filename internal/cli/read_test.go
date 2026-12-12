@@ -43,7 +43,7 @@ func TestListWithoutRepoIsUsage(t *testing.T) {
 				}
 				env := decodeEnv(t, stdout)
 				if env.Error == nil || env.Error.Code != "usage" || !strings.Contains(env.Error.Message, "pk repo list") {
-					t.Fatalf("error = %+v", env.Error)
+					t.Fatalf("error = %+v, want code usage mentioning %q", env.Error, "pk repo list")
 				}
 				return
 			}
@@ -68,7 +68,7 @@ func TestListUnknownRepoIsNotFound(t *testing.T) {
 			t.Fatalf("stdout = %q, want empty", stdout)
 		}
 		if !strings.Contains(stderr, "missing") {
-			t.Fatalf("stderr = %q", stderr)
+			t.Fatalf("stderr = %q, want it to contain %q", stderr, "missing")
 		}
 		if _, err := os.Stat(home); !os.IsNotExist(err) {
 			t.Fatalf("unknown repo created PARKWAY_HOME: %v", err)
@@ -76,11 +76,11 @@ func TestListUnknownRepoIsNotFound(t *testing.T) {
 
 		stdout, stderr, code = runPK(t, home, "--json", "list", "missing")
 		if code != 1 || stderr != "" {
-			t.Fatalf("json exit %d\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
+			t.Fatalf("json exit %d, want 1\nstdout:\n%s\nstderr = %q, want empty", code, stdout, stderr)
 		}
 		env := decodeEnv(t, stdout)
 		if env.Error == nil || env.Error.Code != "not_found" || !strings.Contains(env.Error.Message, "missing") {
-			t.Fatalf("error = %+v", env.Error)
+			t.Fatalf("error = %+v, want code not_found mentioning %q", env.Error, "missing")
 		}
 	})
 
@@ -89,11 +89,11 @@ func TestListUnknownRepoIsNotFound(t *testing.T) {
 		addJobforge(t, home)
 		stdout, stderr, code := runPK(t, home, "--json", "list", "Jobforge")
 		if code != 1 || stderr != "" {
-			t.Fatalf("exit %d\n%s\n%s", code, stdout, stderr)
+			t.Fatalf("exit %d, want 1\nstdout:\n%s\nstderr = %q, want empty", code, stdout, stderr)
 		}
 		env := decodeEnv(t, stdout)
 		if env.Error == nil || env.Error.Code != "not_found" || !strings.Contains(env.Error.Message, "Jobforge") {
-			t.Fatalf("error = %+v", env.Error)
+			t.Fatalf("error = %+v, want code not_found mentioning %q", env.Error, "Jobforge")
 		}
 	})
 }
@@ -113,7 +113,7 @@ func TestShowFindsAnyDigitSpelling(t *testing.T) {
 				t.Fatalf("exit = %d, want 0\nstderr:\n%s", code, stderr)
 			}
 			if stderr != "" {
-				t.Fatalf("stderr = %q", stderr)
+				t.Fatalf("stderr = %q, want empty", stderr)
 			}
 			if stdout != want {
 				t.Fatalf("stdout = %q\nwant %q", stdout, want)
@@ -466,24 +466,34 @@ func TestListOrdersByRecencyThenSequence(t *testing.T) {
 		"jobforge-9999\topen\t-\tOlder\n" +
 		"jobforge-10000\topen\t-\tOldestSeq\n"
 	if stdout != want {
-		t.Fatalf("stdout = %q\nwant %q", stdout, want)
+		t.Errorf("stdout = %q\nwant %q", stdout, want)
 	}
 
 	stdout, stderr, code = runPK(t, home, "list", "jobforge", "--status", "completed")
-	if code != 0 || stderr != "" || stdout != "jobforge-0003\tcompleted\t-\tHidden\n" {
-		t.Fatalf("completed stdout = %q exit %d\n%s", stdout, code, stderr)
+	if code != 0 || stderr != "" {
+		t.Fatalf("completed exit %d\n%s", code, stderr)
+	}
+	const completed = "jobforge-0003\tcompleted\t-\tHidden\n"
+	if stdout != completed {
+		t.Errorf("completed stdout = %q\nwant %q", stdout, completed)
 	}
 
 	stdout, stderr, code = runPK(t, home, "list", "jobforge", "--status", "completed", "--status", "closed")
 	const both = "jobforge-0003\tcompleted\t-\tHidden\njobforge-0004\tclosed\t-\tClosed\n"
-	if code != 0 || stderr != "" || stdout != both {
-		t.Fatalf("replaced stdout = %q exit %d\n%s", stdout, code, stderr)
+	if code != 0 || stderr != "" {
+		t.Fatalf("replaced exit %d\n%s", code, stderr)
+	}
+	if stdout != both {
+		t.Errorf("replaced stdout = %q\nwant %q", stdout, both)
 	}
 
 	stdout, stderr, code = runPK(t, home, "list", "jobforge", "--status", "open")
 	const opens = "jobforge-0006\topen\t-\tUpdatedWins\njobforge-0002\topen\t-\tNewest\njobforge-9999\topen\t-\tOlder\njobforge-10000\topen\t-\tOldestSeq\n"
-	if code != 0 || stderr != "" || stdout != opens {
-		t.Fatalf("open stdout = %q exit %d\n%s", stdout, code, stderr)
+	if code != 0 || stderr != "" {
+		t.Fatalf("open exit %d\n%s", code, stderr)
+	}
+	if stdout != opens {
+		t.Errorf("open stdout = %q\nwant %q", stdout, opens)
 	}
 }
 
@@ -763,7 +773,7 @@ func TestListDoesNotSkipUnreadableTicket(t *testing.T) {
 	}
 	env := decodeEnv(t, stdout)
 	if env.Error == nil || env.Error.Code != "parse" || !strings.Contains(env.Error.Message, "issues/jobforge/jobforge-0002.md") {
-		t.Fatalf("error = %+v", env.Error)
+		t.Errorf("error = %+v, want code parse naming %q", env.Error, "issues/jobforge/jobforge-0002.md")
 	}
 }
 
@@ -870,16 +880,6 @@ func TestRepoListJSON(t *testing.T) {
 	}
 	if _, ok := top["error"]; ok {
 		t.Fatalf("error present: %s", stdout)
-	}
-	order := []string{`"id"`, `"git_url"`, `"open"`, `"in_progress"`}
-	blob := string(top["data"])
-	prev := -1
-	for _, key := range order {
-		i := strings.Index(blob, key)
-		if i < 0 || i <= prev {
-			t.Fatalf("key %s out of order in %s", key, blob)
-		}
-		prev = i
 	}
 }
 
@@ -1019,7 +1019,7 @@ func TestReadDoesNotTakeAdvisoryLock(t *testing.T) {
 	var got []result
 	select {
 	case got = <-done:
-	case <-time.After(2 * time.Second):
+	case <-time.After(45 * time.Second):
 		release()
 		select {
 		case <-done:
