@@ -54,6 +54,11 @@ func runList(args []string, env []string, stdout, stderr io.Writer, asJSON bool)
 	if asJSON {
 		return writeOK(stdout, stderr, nil, listData{Tickets: listJSONFrom(listed)})
 	}
+	writeListed(stdout, listed)
+	return 0
+}
+
+func writeListed(stdout io.Writer, listed []index.Listed) {
 	for _, item := range listed {
 		priority := item.Priority
 		if priority == "" {
@@ -61,7 +66,6 @@ func runList(args []string, env []string, stdout, stderr io.Writer, asJSON bool)
 		}
 		fmt.Fprintf(stdout, "%s\t%s\t%s\t%s\n", item.ID, item.Status, priority, item.Title)
 	}
-	return 0
 }
 
 func validateListFlags(statuses, tags, priorities []string) error {

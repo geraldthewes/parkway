@@ -77,13 +77,7 @@ func writeSearchResult(stdout, stderr io.Writer, asJSON bool, listed []index.Lis
 	if asJSON {
 		return writeOK(stdout, stderr, nil, listData{Tickets: listJSONFrom(listed)})
 	}
-	for _, item := range listed {
-		priority := item.Priority
-		if priority == "" {
-			priority = "-"
-		}
-		fmt.Fprintf(stdout, "%s\t%s\t%s\t%s\n", item.ID, item.Status, priority, item.Title)
-	}
+	writeListed(stdout, listed)
 	return 0
 }
 
