@@ -50,7 +50,8 @@ func BenchmarkListShowUpdateSearch(b *testing.B) {
 	}
 	run("list", "jobforge")
 	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+	i := 0
+	for b.Loop() {
 		listed := run("list", "jobforge")
 		if !strings.Contains(listed, "jobforge-5000\topen\t-\tTicket\n") {
 			b.Fatal("list did not include jobforge-5000")
@@ -71,5 +72,6 @@ func BenchmarkListShowUpdateSearch(b *testing.B) {
 		if found != want {
 			b.Fatalf("search = %q", found)
 		}
+		i++
 	}
 }
