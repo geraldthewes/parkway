@@ -351,6 +351,30 @@ func TestSearchOrdersByRecencyThenSequence(t *testing.T) {
 	if code != 0 || stderr != "" || stdout != want {
 		t.Fatalf("stdout = %q exit %d\n%s", stdout, code, stderr)
 	}
+
+	t.Run("id tie-break", func(t *testing.T) {
+		home := filepath.Join(t.TempDir(), "parkway")
+		if _, stderr, code := runPK(t, home, "repo", "add", "other", "--git-url", "https://github.com/org/other.git"); code != 0 {
+			t.Fatalf("repo add: exit %d\n%s", code, stderr)
+		}
+		addJobforge(t, home)
+		when := mustTime(t, "2026-12-10T12:00:00-05:00")
+		docs := []ticketDoc{
+			{ID: "other-0001", Repo: "other", Title: "LaterID", Status: "open", UpdatedAt: "2026-12-10T12:00:00-05:00", Mtime: when},
+			{ID: "jobforge-0001", Repo: "jobforge", Title: "EarlierID", Status: "closed", UpdatedAt: "2026-12-10T12:00:00-05:00", Mtime: when},
+		}
+		for _, doc := range docs {
+			doc.CreatedAt = stamp
+			doc.Body = "hit\n"
+			writeTicket(t, home, doc)
+		}
+		stdout, stderr, code := runPK(t, home, "search", "hit")
+		const want = "jobforge-0001\tclosed\t-\tEarlierID\n" +
+			"other-0001\topen\t-\tLaterID\n"
+		if code != 0 || stderr != "" || stdout != want {
+			t.Fatalf("stdout = %q exit %d\n%s", stdout, code, stderr)
+		}
+	})
 }
 
 func TestSearchJSONUsesListShape(t *testing.T) {
