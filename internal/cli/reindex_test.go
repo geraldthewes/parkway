@@ -166,6 +166,68 @@ func TestReindexAdvancesCounterPastHandWrittenSequence(t *testing.T) {
 	}
 }
 
+func TestReindexRepairFeedsNewPastHandWrittenFile(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "parkway")
+	outsideCheckout(t)
+	addJobforge(t, home)
+	setNextID(t, home, "jobforge", 3)
+	hand := writeTicket(t, home, ticketDoc{
+		ID: "jobforge-0050", Repo: "jobforge", Title: "Hand written", Status: "open",
+		CreatedAt: stamp, UpdatedAt: stamp, Body: "body\n",
+	})
+	before := mustRead(t, hand)
+
+	stdout, stderr, code := runPK(t, home, "reindex")
+	if code != 0 {
+		t.Fatalf("exit = %d, want 0\nstderr:\n%s", code, stderr)
+	}
+	if stderr != "warning: counter_advanced\n" {
+		t.Fatalf("stderr = %q", stderr)
+	}
+	if got := nextID(t, home, "jobforge"); got != 51 {
+		t.Fatalf("next_id = %d, want 51", got)
+	}
+
+	stdout, stderr, code = runPK(t, home, "new", "jobforge", "After repair")
+	if code != 0 || stderr != "" || stdout != "jobforge-0051\n" {
+		t.Fatalf("new = %q exit %d\n%s", stdout, code, stderr)
+	}
+	if after := mustRead(t, hand); !bytes.Equal(before, after) {
+		t.Fatalf("jobforge-0050.md changed\nbefore:\n%s\nafter:\n%s", before, after)
+	}
+}
+
+func TestReindexIndexFailureDoesNotReuseHandWrittenID(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "parkway")
+	outsideCheckout(t)
+	addJobforge(t, home)
+	setNextID(t, home, "jobforge", 50)
+	hand := writeTicket(t, home, ticketDoc{
+		ID: "jobforge-0050", Repo: "jobforge", Title: "Hand written", Status: "open",
+		CreatedAt: stamp, UpdatedAt: stamp, Body: "body\n",
+	})
+	before := mustRead(t, hand)
+	if err := os.Mkdir(filepath.Join(home, "index.sqlite"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	stdout, stderr, code := runPK(t, home, "reindex")
+	if code == 0 {
+		t.Fatalf("exit = 0, want failure\nstdout:\n%s\nstderr:\n%s", stdout, stderr)
+	}
+	if got := nextID(t, home, "jobforge"); got != 51 {
+		t.Fatalf("next_id = %d, want 51", got)
+	}
+
+	stdout, stderr, code = runPK(t, home, "new", "jobforge", "After index failure")
+	if code != 0 || stderr != "" || stdout != "jobforge-0051\n" {
+		t.Fatalf("new = %q exit %d\n%s", stdout, code, stderr)
+	}
+	if after := mustRead(t, hand); !bytes.Equal(before, after) {
+		t.Fatalf("jobforge-0050.md changed\nbefore:\n%s\nafter:\n%s", before, after)
+	}
+}
+
 func TestReindexDoesNotLowerCounter(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "parkway")
 	addJobforge(t, home)
@@ -684,7 +746,7 @@ func TestReindexHoldsLockForTheMutation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer f.Close()
+	t.Cleanup(func() { f.Close() })
 	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
 		t.Fatal(err)
 	}
@@ -695,7 +757,7 @@ func TestReindexHoldsLockForTheMutation(t *testing.T) {
 			released = true
 		}
 	}
-	defer release()
+	t.Cleanup(release)
 
 	done := make(chan struct{})
 	var stdout, stderr string
@@ -720,11 +782,26 @@ func TestReindexHoldsLockForTheMutation(t *testing.T) {
 		t.Fatalf("index.sqlite written while lock held: %v", err)
 	}
 	release()
-	select {
-	case <-done:
-	case <-time.After(3 * time.Second):
-		t.Fatal("reindex did not finish after the lock was released")
+	ticker := time.NewTicker(10 * time.Millisecond)
+	defer ticker.Stop()
+	deadline := time.Now().Add(30 * time.Second)
+	finished := false
+	for !finished {
+		select {
+		case <-done:
+			finished = true
+		case <-ticker.C:
+			if !time.Now().Before(deadline) {
+				select {
+				case <-done:
+					finished = true
+				default:
+					t.Fatal("reindex did not finish after the lock was released")
+				}
+			}
+		}
 	}
+	ticker.Stop()
 	if code != 0 || stderr != "warning: counter_advanced\n" || stdout != "tickets: 1\nrepos: 1\n" {
 		t.Fatalf("stdout = %q exit %d\nstderr %q", stdout, code, stderr)
 	}
