@@ -653,6 +653,30 @@ func TestUpdateIndexFailureLeavesTheWrittenFile(t *testing.T) {
 	if values["status"] != "closed" || values["title"] != "Retry storm" {
 		t.Fatalf("frontmatter = %#v", values)
 	}
+
+	t.Run("json", func(t *testing.T) {
+		home := filepath.Join(t.TempDir(), "parkway")
+		addJobforge(t, home)
+		path := writeTicket(t, home, ticketDoc{
+			ID: "jobforge-0001", Repo: "jobforge", Title: "Retry storm", Status: "open",
+			CreatedAt: stamp, UpdatedAt: stamp, Body: "## Context\n",
+		})
+		if err := os.Mkdir(filepath.Join(home, "index.sqlite"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		stdout, stderr, code := runPK(t, home, "--json", "update", "jobforge-0001", "--status", "closed")
+		if code != 1 || stderr != "" {
+			t.Fatalf("exit %d\n%s\n%s", code, stdout, stderr)
+		}
+		env := decodeEnv(t, stdout)
+		if env.OK || env.Error == nil || env.Error.Code == "" {
+			t.Fatalf("error = %+v", env.Error)
+		}
+		values := frontmatterValues(t, mustRead(t, path))
+		if values["status"] != "closed" || values["title"] != "Retry storm" {
+			t.Fatalf("frontmatter = %#v", values)
+		}
+	})
 }
 
 func TestUpdateRejectsInvalidFields(t *testing.T) {

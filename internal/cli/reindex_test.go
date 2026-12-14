@@ -773,10 +773,14 @@ func TestReindexHoldsLockForTheMutation(t *testing.T) {
 		close(done)
 	}()
 
+	// A reindex still running after blockedWindow is treated as blocked on the lock.
+	// Without a signal at lock acquisition, a slow unblocked reindex that
+	// finishes after blockedWindow is indistinguishable from a blocked one.
+	const blockedWindow = 300 * time.Millisecond
 	select {
 	case <-done:
 		t.Fatalf("reindex finished while lock held: exit %d\n%s\n%s", code, stdout, stderr)
-	case <-time.After(300 * time.Millisecond):
+	case <-time.After(blockedWindow):
 	}
 	if got := nextID(t, home, "jobforge"); got != 3 {
 		t.Fatalf("next_id = %d while lock held", got)
@@ -785,26 +789,11 @@ func TestReindexHoldsLockForTheMutation(t *testing.T) {
 		t.Fatalf("index.sqlite written while lock held: %v", err)
 	}
 	release()
-	ticker := time.NewTicker(10 * time.Millisecond)
-	defer ticker.Stop()
-	deadline := time.Now().Add(30 * time.Second)
-	finished := false
-	for !finished {
-		select {
-		case <-done:
-			finished = true
-		case <-ticker.C:
-			if !time.Now().Before(deadline) {
-				select {
-				case <-done:
-					finished = true
-				default:
-					t.Fatal("reindex did not finish after the lock was released")
-				}
-			}
-		}
+	select {
+	case <-done:
+	case <-time.After(30 * time.Second):
+		t.Fatal("reindex did not finish after the lock was released")
 	}
-	ticker.Stop()
 	if code != 0 || stderr != "warning: counter_advanced\n" || stdout != "tickets: 1\nrepos: 1\n" {
 		t.Fatalf("stdout = %q exit %d\nstderr %q", stdout, code, stderr)
 	}

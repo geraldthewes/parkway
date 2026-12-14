@@ -606,7 +606,13 @@ func canonicalFile(repo, name string) (int, bool) {
 }
 
 func (s *Store) syncFiles(repo string, files []scanned, sole bool) error {
-	existing, err := s.metas(repo)
+	var existing map[string]meta
+	var err error
+	if sole {
+		existing, err = s.soleMetas(files)
+	} else {
+		existing, err = s.metas(repo)
+	}
 	if err != nil {
 		return err
 	}
@@ -666,6 +672,22 @@ func (s *Store) syncFiles(repo string, files []scanned, sole bool) error {
 		return nil
 	}
 	return s.apply(deletes, upserts)
+}
+
+func (s *Store) soleMetas(files []scanned) (map[string]meta, error) {
+	out := map[string]meta{}
+	for _, file := range files {
+		var item meta
+		err := s.db.QueryRow(`SELECT file_size, file_mtime_nsec FROM tickets WHERE id = ?`, file.id).Scan(&item.size, &item.mtime)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		out[file.id] = item
+	}
+	return out, nil
 }
 
 func (s *Store) metas(repo string) (map[string]meta, error) {
