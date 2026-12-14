@@ -275,6 +275,29 @@ func TestNewIndexFailureConsumesTheID(t *testing.T) {
 	if got := nextID(t, home, "jobforge"); got != 2 {
 		t.Fatalf("next_id = %d, want 2", got)
 	}
+
+	t.Run("json", func(t *testing.T) {
+		home := filepath.Join(t.TempDir(), "parkway")
+		outsideCheckout(t)
+		addJobforge(t, home)
+		if err := os.Mkdir(filepath.Join(home, "index.sqlite"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		stdout, stderr, code := runPK(t, home, "--json", "new", "jobforge", "Retry storm")
+		if code != 1 || stderr != "" {
+			t.Fatalf("exit %d\n%s\n%s", code, stdout, stderr)
+		}
+		env := decodeEnv(t, stdout)
+		if env.OK || env.Error == nil || env.Error.Code == "" {
+			t.Fatalf("error = %+v", env.Error)
+		}
+		if _, err := os.Stat(filepath.Join(home, "issues", "jobforge", "jobforge-0001.md")); err != nil {
+			t.Fatal(err)
+		}
+		if got := nextID(t, home, "jobforge"); got != 2 {
+			t.Fatalf("next_id = %d, want 2", got)
+		}
+	})
 }
 
 func TestNewTrimsTitle(t *testing.T) {
