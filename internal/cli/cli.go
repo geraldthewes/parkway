@@ -59,6 +59,9 @@ func runNew(args []string, env []string, stdout, stderr io.Writer, asJSON bool) 
 	if err != nil {
 		return fail(stdout, stderr, asJSON, err)
 	}
+	if err := syncTicket(home, tkt.Repo, tkt.ID); err != nil {
+		return fail(stdout, stderr, asJSON, err)
+	}
 	var warnings []string
 	if tkt.Warning != "" {
 		fmt.Fprintf(stderr, "warning: %s\n", tkt.Warning)

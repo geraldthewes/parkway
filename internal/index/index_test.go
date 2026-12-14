@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -142,4 +143,93 @@ func TestOpenAcceptsRelativeQuestionMarkPath(t *testing.T) {
 	if timeout != "5000" {
 		t.Fatalf("busy_timeout = %s, want 5000", timeout)
 	}
+}
+
+func TestSyncOneSkipsUnchangedAndUpsertsChanged(t *testing.T) {
+	home := t.TempDir()
+	store, err := Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { store.Close() })
+
+	first := writeIssue(t, home, "jobforge", "jobforge-0001", "First")
+	writeIssue(t, home, "jobforge", "jobforge-0002", "Second")
+	if err := store.SyncRepo(home, "jobforge", "jobforge-0001"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SyncRepo(home, "jobforge", "jobforge-0002"); err != nil {
+		t.Fatal(err)
+	}
+	if got := ticketTitle(t, store, "jobforge-0001"); got != "First" {
+		t.Fatalf("missing row title = %q", got)
+	}
+	if got := ticketTitle(t, store, "jobforge-0002"); got != "Second" {
+		t.Fatalf("second title = %q", got)
+	}
+
+	info, err := os.Stat(first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text, err := os.ReadFile(first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	edited := strings.Replace(string(text), "title: First\n", "title: Later\n", 1)
+	if len(edited) != len(text) {
+		t.Fatalf("same-size edit changed length %d to %d", len(text), len(edited))
+	}
+	if err := os.WriteFile(first, []byte(edited), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(first, info.ModTime(), info.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SyncRepo(home, "jobforge", "jobforge-0001"); err != nil {
+		t.Fatal(err)
+	}
+	if got := ticketTitle(t, store, "jobforge-0001"); got != "First" {
+		t.Fatalf("unchanged title = %q", got)
+	}
+	if got := ticketTitle(t, store, "jobforge-0002"); got != "Second" {
+		t.Fatalf("second title = %q", got)
+	}
+
+	later := info.ModTime().Add(time.Second)
+	if err := os.Chtimes(first, later, later); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SyncRepo(home, "jobforge", "jobforge-0001"); err != nil {
+		t.Fatal(err)
+	}
+	if got := ticketTitle(t, store, "jobforge-0001"); got != "Later" {
+		t.Fatalf("changed title = %q", got)
+	}
+	if got := ticketTitle(t, store, "jobforge-0002"); got != "Second" {
+		t.Fatalf("second title = %q", got)
+	}
+}
+
+func writeIssue(t *testing.T, home, repo, id, title string) string {
+	t.Helper()
+	dir := filepath.Join(home, "issues", repo)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	body := "---\nid: " + id + "\nrepo: " + repo + "\ntitle: " + title + "\nstatus: open\ncreated_at: 2026-12-10T12:20:00-05:00\nupdated_at: 2026-12-10T12:20:00-05:00\n---\n\nbody\n"
+	path := filepath.Join(dir, id+".md")
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func ticketTitle(t *testing.T, store *Store, id string) string {
+	t.Helper()
+	got, err := store.Ticket(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got.Title
 }

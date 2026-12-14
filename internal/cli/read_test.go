@@ -1044,12 +1044,6 @@ func TestIndexSchemaMatchesSpec(t *testing.T) {
 		t.Fatalf("new: %d\n%s", code, stderr)
 	}
 	indexPath := filepath.Join(home, "index.sqlite")
-	if _, err := os.Stat(indexPath); !os.IsNotExist(err) {
-		t.Errorf("pk new wrote index.sqlite: %v", err)
-	}
-	if _, stderr, code := runPK(t, home, "show", "jobforge-0001"); code != 0 {
-		t.Fatalf("show: %d\n%s", code, stderr)
-	}
 	assertMode(t, indexPath, 0o600)
 	db, err := sql.Open("sqlite", indexPath)
 	if err != nil {

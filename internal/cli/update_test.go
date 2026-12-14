@@ -1,6 +1,7 @@
 package cli_test
 
 import (
+	"database/sql"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -106,8 +107,9 @@ func TestUpdateSetsStatusAndBranch(t *testing.T) {
 	if code != 0 || stderr != "" || stdout != "jobforge-0001\n" {
 		t.Fatalf("stdout %q exit %d\n%s", stdout, code, stderr)
 	}
-	if _, err := os.Stat(filepath.Join(home, "index.sqlite")); !os.IsNotExist(err) {
-		t.Fatalf("update wrote index.sqlite: %v", err)
+	title, status := indexedTitleStatus(t, home, "jobforge-0001")
+	if title != "Worker retry storm when queue broker hiccups" || status != "in-progress" {
+		t.Fatalf("index title %q status %q", title, status)
 	}
 	got := showTicket(t, home, "jobforge-0001")
 	if got.Status != "in-progress" || got.Branch == nil || *got.Branch != "feat/retry" {
@@ -196,8 +198,22 @@ func TestUpdateRepeatingStatusDoesNotRewrite(t *testing.T) {
 		t.Fatal("json no-op rewrote the file")
 	}
 	shown, stderr, code := runPK(t, home, "show", "--json", "jobforge-0001")
-	if code != 0 || stderr != "" || stdout != shown {
-		t.Fatalf("update JSON\n%s\nshow JSON\n%s\nstderr %s", stdout, shown, stderr)
+	if code != 0 || stderr != "" {
+		t.Fatalf("show exit %d\n%s\n%s", code, shown, stderr)
+	}
+	var updateTop, showTop map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(stdout), &updateTop); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal([]byte(shown), &showTop); err != nil {
+		t.Fatal(err)
+	}
+	var showData map[string]json.RawMessage
+	if err := json.Unmarshal(showTop["data"], &showData); err != nil {
+		t.Fatal(err)
+	}
+	if string(updateTop["data"]) != string(showData["ticket"]) {
+		t.Fatalf("update data\n%s\nshow ticket\n%s", updateTop["data"], showData["ticket"])
 	}
 }
 
@@ -491,19 +507,22 @@ func TestUpdateJSONIsTheShowObject(t *testing.T) {
 	if strings.Contains(stdout, `\u0026`) || strings.Contains(stdout, `\u003c`) {
 		t.Fatalf("json escaped html: %s", stdout)
 	}
-	shown, stderr, code := runPK(t, home, "--json", "show", "jobforge-0001")
-	if code != 0 || stderr != "" {
-		t.Fatalf("show exit %d\n%s\n%s", code, shown, stderr)
-	}
-	if stdout != shown {
-		t.Fatalf("update JSON\n%s\nshow JSON\n%s", stdout, shown)
-	}
 	var top map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(stdout), &top); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := top["error"]; ok {
 		t.Fatalf("error present: %s", stdout)
+	}
+	var dataFields map[string]json.RawMessage
+	if err := json.Unmarshal(top["data"], &dataFields); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := dataFields["ticket"]; ok {
+		t.Fatalf("update data nests the show object: %s", top["data"])
+	}
+	if _, ok := dataFields["id"]; !ok {
+		t.Fatalf("update data is missing id: %s", top["data"])
 	}
 	order := []string{`"id"`, `"repo"`, `"title"`, `"status"`, `"priority"`, `"tags"`, `"branch"`, `"external_id"`, `"external_url"`, `"created_at"`, `"updated_at"`, `"body"`, `"path"`}
 	blob := string(top["data"])
@@ -514,6 +533,21 @@ func TestUpdateJSONIsTheShowObject(t *testing.T) {
 			t.Fatalf("key %s out of order in %s", key, blob)
 		}
 		prev = i
+	}
+	shown, stderr, code := runPK(t, home, "--json", "show", "jobforge-0001")
+	if code != 0 || stderr != "" {
+		t.Fatalf("show exit %d\n%s\n%s", code, shown, stderr)
+	}
+	var showTop map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(shown), &showTop); err != nil {
+		t.Fatal(err)
+	}
+	var showData map[string]json.RawMessage
+	if err := json.Unmarshal(showTop["data"], &showData); err != nil {
+		t.Fatal(err)
+	}
+	if string(top["data"]) != string(showData["ticket"]) {
+		t.Fatalf("update data\n%s\nshow ticket\n%s", top["data"], showData["ticket"])
 	}
 	got := showTicket(t, home, "jobforge-0001")
 	if got.Status != "closed" || got.Branch == nil || *got.Branch != "feat/retry" || got.ExternalID != nil || got.Path != "issues/jobforge/jobforge-0001.md" {
@@ -571,9 +605,6 @@ func TestUpdateReadsTheFileNotTheIndex(t *testing.T) {
 	if got := showTicket(t, home, "jobforge-0001"); got.Title != "Old title" || got.Status != "open" {
 		t.Fatalf("indexed ticket = %+v", got)
 	}
-	indexPath := filepath.Join(home, "index.sqlite")
-	indexBefore := string(mustRead(t, indexPath))
-
 	file := string(mustRead(t, path))
 	file = strings.Replace(file, "Old title", "Hand title", 1)
 	file = strings.Replace(file, "old body\n", "hand body\n", 1)
@@ -585,8 +616,9 @@ func TestUpdateReadsTheFileNotTheIndex(t *testing.T) {
 	if code != 0 || stderr != "" || stdout != "jobforge-0001\n" {
 		t.Fatalf("stdout %q exit %d\n%s", stdout, code, stderr)
 	}
-	if string(mustRead(t, indexPath)) != indexBefore {
-		t.Fatal("update rewrote index.sqlite")
+	title, status := indexedTitleStatus(t, home, "jobforge-0001")
+	if title != "Hand title" || status != "in-progress" {
+		t.Fatalf("index title %q status %q", title, status)
 	}
 	got := showTicket(t, home, "jobforge-0001")
 	if got.Title != "Hand title" || got.Status != "in-progress" || got.Body != "hand body\n" {
@@ -600,6 +632,51 @@ func TestUpdateReadsTheFileNotTheIndex(t *testing.T) {
 		t.Fatalf("repos = %+v", repos)
 	}
 	assertMode(t, path, 0o600)
+}
+
+func TestUpdateIndexFailureLeavesTheWrittenFile(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "parkway")
+	addJobforge(t, home)
+	path := writeTicket(t, home, ticketDoc{
+		ID: "jobforge-0001", Repo: "jobforge", Title: "Retry storm", Status: "open",
+		CreatedAt: stamp, UpdatedAt: stamp, Body: "## Context\n",
+	})
+	if err := os.Mkdir(filepath.Join(home, "index.sqlite"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	stdout, stderr, code := runPK(t, home, "update", "jobforge-0001", "--status", "closed")
+	if code != 1 || stdout != "" || stderr == "" {
+		t.Fatalf("stdout %q exit %d\n%s", stdout, code, stderr)
+	}
+	values := frontmatterValues(t, mustRead(t, path))
+	if values["status"] != "closed" || values["title"] != "Retry storm" {
+		t.Fatalf("frontmatter = %#v", values)
+	}
+
+	t.Run("json", func(t *testing.T) {
+		home := filepath.Join(t.TempDir(), "parkway")
+		addJobforge(t, home)
+		path := writeTicket(t, home, ticketDoc{
+			ID: "jobforge-0001", Repo: "jobforge", Title: "Retry storm", Status: "open",
+			CreatedAt: stamp, UpdatedAt: stamp, Body: "## Context\n",
+		})
+		if err := os.Mkdir(filepath.Join(home, "index.sqlite"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		stdout, stderr, code := runPK(t, home, "--json", "update", "jobforge-0001", "--status", "closed")
+		if code != 1 || stderr != "" {
+			t.Fatalf("exit %d\n%s\n%s", code, stdout, stderr)
+		}
+		env := decodeEnv(t, stdout)
+		if env.OK || env.Error == nil || env.Error.Code == "" {
+			t.Fatalf("error = %+v", env.Error)
+		}
+		values := frontmatterValues(t, mustRead(t, path))
+		if values["status"] != "closed" || values["title"] != "Retry storm" {
+			t.Fatalf("frontmatter = %#v", values)
+		}
+	})
 }
 
 func TestUpdateRejectsInvalidFields(t *testing.T) {
@@ -775,6 +852,20 @@ type shownTicket struct {
 	UpdatedAt   string   `json:"updated_at"`
 	Body        string   `json:"body"`
 	Path        string   `json:"path"`
+}
+
+func indexedTitleStatus(t *testing.T, home, id string) (string, string) {
+	t.Helper()
+	db, err := sql.Open("sqlite", filepath.Join(home, "index.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var title, status string
+	if err := db.QueryRow(`SELECT title, status FROM tickets WHERE id = ?`, id).Scan(&title, &status); err != nil {
+		t.Fatalf("index row %s: %v", id, err)
+	}
+	return title, status
 }
 
 func showTicket(t *testing.T, home, id string) shownTicket {
