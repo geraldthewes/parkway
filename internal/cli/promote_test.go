@@ -40,10 +40,10 @@ func TestPromotePrintsGitURLAndFullBodyWithoutChangingFile(t *testing.T) {
 		"\n" +
 		body
 	if code != 0 || stderr != "" || stdout != want {
-		t.Fatalf("exit %d\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
+		t.Errorf("exit %d\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
 	}
 	if !bytes.Equal(mustRead(t, path), before) {
-		t.Fatal("promote changed the ticket file")
+		t.Error("promote changed the ticket file")
 	}
 	if !bytes.Equal(mustRead(t, filepath.Join(home, "repos.toml")), reposBefore) {
 		t.Fatal("promote changed repos.toml")
@@ -74,7 +74,7 @@ func TestPromoteJSONPayloadUsesNullsAndOmitsShowFields(t *testing.T) {
 		t.Run(args[0], func(t *testing.T) {
 			stdout, stderr, code := runPK(t, home, args...)
 			if code != 0 || stderr != "" || stdout != want {
-				t.Fatalf("exit %d\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
+				t.Errorf("exit %d\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
 			}
 			if !bytes.Equal(mustRead(t, path), before) {
 				t.Fatal("promote changed the ticket file")
@@ -115,7 +115,7 @@ func TestPromotePrintsSetFieldsAndTagArray(t *testing.T) {
 		"\n" +
 		body
 	if code != 0 || stderr != "" || stdout != want {
-		t.Fatalf("exit %d\nstdout:\n%q\nstderr:\n%s", code, stdout, stderr)
+		t.Errorf("exit %d\nstdout:\n%q\nstderr:\n%s", code, stdout, stderr)
 	}
 }
 
@@ -148,7 +148,7 @@ func TestPromoteIncludesExternalIDWithoutChangingStatus(t *testing.T) {
 		"\n" +
 		body
 	if code != 0 || stderr != "" || stdout != first {
-		t.Fatalf("first promote exit %d\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
+		t.Errorf("first promote exit %d\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
 	}
 
 	stdout, stderr, code = runPK(t, home, "update", "jobforge-0001", "--external-id", "JF-123", "--external-url", "https://example.invalid/JF-123")
@@ -157,7 +157,7 @@ func TestPromoteIncludesExternalIDWithoutChangingStatus(t *testing.T) {
 	}
 	updated := mustRead(t, path)
 	if !bytes.Contains(updated, []byte("status: in-progress\n")) {
-		t.Fatalf("status changed:\n%s", updated)
+		t.Errorf("status changed:\n%s", updated)
 	}
 
 	before := mustRead(t, path)
@@ -175,16 +175,16 @@ func TestPromoteIncludesExternalIDWithoutChangingStatus(t *testing.T) {
 		"\n" +
 		body
 	if code != 0 || stderr != "" || stdout != second {
-		t.Fatalf("second promote exit %d\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
+		t.Errorf("second promote exit %d\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
 	}
 	if !bytes.Equal(mustRead(t, path), before) {
-		t.Fatal("second promote changed the ticket file")
+		t.Error("second promote changed the ticket file")
 	}
 
 	stdout, stderr, code = runPK(t, home, "--json", "promote", "jobforge-0001")
 	const jsonWant = `{"ok":true,"warnings":[],"data":{"payload":{"id":"jobforge-0001","repo":"jobforge","git_url":"git@github.com:org/jobforge.git","title":"Retry storm","status":"in-progress","priority":null,"tags":[],"branch":"feat/retry-storm","external_id":"JF-123","external_url":"https://example.invalid/JF-123","body":"## Context\n\nThe queue retries forever.\n"}}}` + "\n"
 	if code != 0 || stderr != "" || stdout != jsonWant {
-		t.Fatalf("json promote exit %d\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
+		t.Errorf("json promote exit %d\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
 	}
 	if !bytes.Equal(mustRead(t, path), before) {
 		t.Fatal("json promote changed the ticket file")
@@ -207,7 +207,7 @@ func TestPromotePrintsHandEditedBody(t *testing.T) {
 	})
 	stdout, stderr, code := runPK(t, home, "promote", "jobforge-0001")
 	if code != 0 || stderr != "" || !strings.HasSuffix(stdout, "\nalpha word\n") {
-		t.Fatalf("first promote exit %d\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
+		t.Errorf("first promote exit %d\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
 	}
 
 	text := string(mustRead(t, path))
@@ -237,7 +237,7 @@ func TestPromotePrintsHandEditedBody(t *testing.T) {
 		"\n" +
 		"omega word\n"
 	if code != 0 || stderr != "" || stdout != want {
-		t.Fatalf("exit %d\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
+		t.Errorf("exit %d\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
 	}
 	if string(mustRead(t, path)) != edited {
 		t.Fatal("promote changed the edited ticket file")
@@ -264,11 +264,11 @@ func TestPromotePrintsCurrentRegistrySpelling(t *testing.T) {
 
 	stdout, stderr, code := runPK(t, home, "promote", "jobforge-0001")
 	if code != 0 || stderr != "" || !strings.Contains(stdout, "git_url: "+typed+"\n") {
-		t.Fatalf("exit %d\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
+		t.Errorf("exit %d\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
 	}
 	stdout, stderr, code = runPK(t, home, "--json", "promote", "jobforge-0001")
 	if code != 0 || stderr != "" || !strings.Contains(stdout, `"git_url":"`+typed+`"`) {
-		t.Fatalf("json exit %d\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
+		t.Errorf("json exit %d\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
 	}
 
 	const spelling = "ssh://git@github.com/org/jobforge"
@@ -278,13 +278,13 @@ func TestPromotePrintsCurrentRegistrySpelling(t *testing.T) {
 	reposAfter := mustRead(t, filepath.Join(home, "repos.toml"))
 	stdout, stderr, code = runPK(t, home, "promote", "jobforge-0001")
 	if code != 0 || stderr != "" || !strings.Contains(stdout, "git_url: "+spelling+"\n") {
-		t.Fatalf("respell promote exit %d\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
+		t.Errorf("respell promote exit %d\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
 	}
 	if strings.Contains(stdout, typed) || strings.Contains(stdout, "git@github.com:org/jobforge.git") {
-		t.Fatalf("stdout kept the old spelling:\n%s", stdout)
+		t.Errorf("stdout kept the old spelling:\n%s", stdout)
 	}
 	if !bytes.Equal(mustRead(t, path), before) {
-		t.Fatal("promote changed the ticket file")
+		t.Error("promote changed the ticket file")
 	}
 	if !bytes.Equal(mustRead(t, filepath.Join(home, "repos.toml")), reposAfter) {
 		t.Fatal("promote changed repos.toml")
@@ -296,16 +296,16 @@ func TestPromoteUnknownIDIsNotFound(t *testing.T) {
 	addJobforge(t, home)
 	stdout, stderr, code := runPK(t, home, "promote", "jobforge-1")
 	if code != 1 || stdout != "" || !strings.Contains(stderr, `unknown ticket "jobforge-0001"`) {
-		t.Fatalf("exit %d\nstdout %q\nstderr %s", code, stdout, stderr)
+		t.Errorf("exit %d\nstdout %q\nstderr %s", code, stdout, stderr)
 	}
 
 	stdout, stderr, code = runPK(t, home, "--json", "promote", "jobforge-0099")
 	if code != 1 || stderr != "" {
-		t.Fatalf("json exit %d\n%s\n%s", code, stdout, stderr)
+		t.Errorf("json exit %d\n%s\n%s", code, stdout, stderr)
 	}
 	env := decodeEnv(t, stdout)
 	if env.Error == nil || env.Error.Code != "not_found" || !strings.Contains(env.Error.Message, "jobforge-0099") {
-		t.Fatalf("error = %+v", env.Error)
+		t.Errorf("error = %+v", env.Error)
 	}
 
 	path := writeTicket(t, home, ticketDoc{
@@ -313,14 +313,14 @@ func TestPromoteUnknownIDIsNotFound(t *testing.T) {
 		CreatedAt: stamp, UpdatedAt: stamp, Body: "body\n",
 	})
 	if _, stderr, code := runPK(t, home, "promote", "jobforge-0001"); code != 0 {
-		t.Fatalf("promote existing: exit %d\n%s", code, stderr)
+		t.Errorf("promote existing: exit %d\n%s", code, stderr)
 	}
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
 	stdout, stderr, code = runPK(t, home, "--json", "promote", "jobforge-0001")
 	if code != 1 || stderr != "" {
-		t.Fatalf("deleted exit %d\n%s\n%s", code, stdout, stderr)
+		t.Errorf("deleted exit %d\n%s\n%s", code, stdout, stderr)
 	}
 	env = decodeEnv(t, stdout)
 	if env.Error == nil || env.Error.Code != "not_found" || !strings.Contains(env.Error.Message, "jobforge-0001") {
@@ -339,19 +339,19 @@ func TestPromoteUnregisteredRepoIsNotFound(t *testing.T) {
 
 	stdout, stderr, code := runPK(t, home, "promote", "other-1")
 	if code != 1 || stdout != "" || !strings.Contains(stderr, `unknown ticket "other-0001"`) {
-		t.Fatalf("exit %d\nstdout %q\nstderr %s", code, stdout, stderr)
+		t.Errorf("exit %d\nstdout %q\nstderr %s", code, stdout, stderr)
 	}
 	if !bytes.Equal(mustRead(t, path), before) {
-		t.Fatal("promote changed the unregistered ticket file")
+		t.Error("promote changed the unregistered ticket file")
 	}
 
 	stdout, stderr, code = runPK(t, home, "--json", "promote", "Jobforge-0001")
 	if code != 1 || stderr != "" {
-		t.Fatalf("json exit %d\n%s\n%s", code, stdout, stderr)
+		t.Errorf("json exit %d\n%s\n%s", code, stdout, stderr)
 	}
 	env := decodeEnv(t, stdout)
 	if env.Error == nil || env.Error.Code != "not_found" || !strings.Contains(env.Error.Message, "Jobforge-0001") {
-		t.Fatalf("error = %+v", env.Error)
+		t.Errorf("error = %+v", env.Error)
 	}
 
 	empty := filepath.Join(t.TempDir(), "empty")
@@ -380,7 +380,7 @@ func TestPromoteMissingIDOrExtraArgIsUsage(t *testing.T) {
 		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
 			stdout, stderr, code := runPK(t, home, tc.args...)
 			if code != 2 {
-				t.Fatalf("exit = %d, want 2\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
+				t.Errorf("exit = %d, want 2\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
 			}
 			asJSON := false
 			for _, arg := range tc.args {
@@ -390,7 +390,7 @@ func TestPromoteMissingIDOrExtraArgIsUsage(t *testing.T) {
 			}
 			if asJSON {
 				if stderr != "" {
-					t.Fatalf("stderr = %q, want empty", stderr)
+					t.Errorf("stderr = %q, want empty", stderr)
 				}
 				env := decodeEnv(t, stdout)
 				if env.Error == nil || env.Error.Code != "usage" || !strings.Contains(env.Error.Message, tc.want) {
@@ -402,7 +402,7 @@ func TestPromoteMissingIDOrExtraArgIsUsage(t *testing.T) {
 				return
 			}
 			if stdout != "" {
-				t.Fatalf("stdout = %q, want empty", stdout)
+				t.Errorf("stdout = %q, want empty", stdout)
 			}
 			if strings.Contains(stderr, "not implemented") || !strings.Contains(stderr, tc.want) || !strings.Contains(stderr, "promote <id>") {
 				t.Fatalf("stderr = %q", stderr)
@@ -421,7 +421,7 @@ func TestPromoteInvalidIDIsInvalid(t *testing.T) {
 		t.Run(id, func(t *testing.T) {
 			stdout, stderr, code := runPK(t, home, "--json", "promote", id)
 			if code != 1 || stderr != "" {
-				t.Fatalf("exit %d\n%s\n%s", code, stdout, stderr)
+				t.Errorf("exit %d\n%s\n%s", code, stdout, stderr)
 			}
 			env := decodeEnv(t, stdout)
 			if env.Error == nil || env.Error.Code != "invalid" || !strings.Contains(env.Error.Message, id) {
@@ -434,7 +434,7 @@ func TestPromoteInvalidIDIsInvalid(t *testing.T) {
 	}
 	stdout, stderr, code := runPK(t, home, "promote", "nope")
 	if code != 1 || stdout != "" || !strings.Contains(stderr, `invalid ticket id "nope"`) {
-		t.Fatalf("exit %d\nstdout %q\nstderr %s", code, stdout, stderr)
+		t.Errorf("exit %d\nstdout %q\nstderr %s", code, stdout, stderr)
 	}
 	if _, err := os.Stat(home); !os.IsNotExist(err) {
 		t.Fatalf("invalid id created PARKWAY_HOME: %v", err)
@@ -471,7 +471,7 @@ func TestPromoteJSONEncodesTagsAndBody(t *testing.T) {
 		"\n" +
 		body
 	if code != 0 || stderr != "" || stdout != human {
-		t.Fatalf("exit %d\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
+		t.Errorf("exit %d\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
 	}
 
 	stdout, stderr, code = runPK(t, home, "--json", "promote", "jobforge-1")
@@ -498,7 +498,7 @@ func TestPromoteIncludesExternalIDWhenURLIsUnset(t *testing.T) {
 
 	stdout, stderr, code := runPK(t, home, "promote", "jobforge-0001")
 	if code != 0 || stderr != "" || !strings.Contains(stdout, "external_id: JF-123\nexternal_url: ~\n\n"+body) {
-		t.Fatalf("exit %d\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
+		t.Errorf("exit %d\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
 	}
 	stdout, stderr, code = runPK(t, home, "--json", "promote", "jobforge-0001")
 	if code != 0 || stderr != "" || !strings.Contains(stdout, `"external_id":"JF-123","external_url":null`) {
