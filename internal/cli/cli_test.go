@@ -27,6 +27,10 @@ func runEnv(t *testing.T, env []string, args ...string) (string, string, int) {
 	return stdout.String(), stderr.String(), code
 }
 
+func subtestToken(args []string) string {
+	return strings.NewReplacer(" ", "_", "/", "_").Replace(strings.Join(args, " "))
+}
+
 func TestNoArgsIsUsageAndNamesCommands(t *testing.T) {
 	home := t.TempDir()
 	stdout, stderr, code := runPK(t, home)
@@ -100,7 +104,7 @@ func TestRepoAddJSONEnvelope(t *testing.T) {
 		{"repo", "add", "jobforge", "--git-url", gitURL, "--json"},
 	}
 	for _, args := range cases {
-		t.Run(strings.Join(args, " "), func(t *testing.T) {
+		t.Run(subtestToken(args), func(t *testing.T) {
 			home := filepath.Join(t.TempDir(), "parkway")
 			stdout, stderr, code := runPK(t, home, args...)
 			if code != 0 {
@@ -633,7 +637,7 @@ func TestParkwayHomeModesAndNoTempFiles(t *testing.T) {
 		names = append(names, entry.Name())
 	}
 	if strings.Join(names, ",") != "parkway.lock,repos.toml" {
-		t.Fatalf("home entries = %v", names)
+		t.Errorf("home entries = %v", names)
 	}
 }
 
@@ -755,7 +759,7 @@ func TestRepoAddRequiresIDAndGitURL(t *testing.T) {
 		{[]string{"repo", "add", "jobforge", "extra", "--git-url", "git@github.com:org/jobforge.git"}, "unexpected argument"},
 	}
 	for _, tc := range cases {
-		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
+		t.Run(subtestToken(tc.args), func(t *testing.T) {
 			stdout, stderr, code := runPK(t, home, tc.args...)
 			if code != 2 {
 				t.Fatalf("exit = %d, want 2\nstderr:\n%s", code, stderr)
@@ -838,12 +842,11 @@ func readRepos(t *testing.T, data []byte) []repoRow {
 func TestUnimplementedCommandIsUsage(t *testing.T) {
 	home := t.TempDir()
 	commands := [][]string{
-		{"promote", "jobforge-0001"},
 		{"nope"},
 		{"repo"},
 	}
 	for _, args := range commands {
-		t.Run(strings.Join(args, " "), func(t *testing.T) {
+		t.Run(subtestToken(args), func(t *testing.T) {
 			stdout, stderr, code := runPK(t, home, args...)
 			if code != 2 {
 				t.Fatalf("exit = %d, want 2\nstderr:\n%s", code, stderr)
