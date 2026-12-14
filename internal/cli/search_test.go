@@ -113,11 +113,11 @@ func TestSearchMatchesTitleIgnoringCase(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "parkway")
 	addJobforge(t, home)
 	writeTicket(t, home, ticketDoc{
-		ID: "jobforge-0001", Repo: "jobforge", Title: "Worker retry storm when queue broker hiccups",
+		ID: "jobforge-00000001-ticket", Repo: "jobforge", Title: "Worker retry storm when queue broker hiccups",
 		Status: "open", Priority: "high", CreatedAt: stamp, UpdatedAt: stamp, Body: "## Context\n",
 	})
 	stdout, stderr, code := runPK(t, home, "search", "STORM")
-	const want = "jobforge-0001\topen\thigh\tWorker retry storm when queue broker hiccups\n"
+	const want = "jobforge-00000001-ticket\topen\thigh\tWorker retry storm when queue broker hiccups\n"
 	if code != 0 || stderr != "" || stdout != want {
 		t.Fatalf("stdout = %q exit %d\n%s", stdout, code, stderr)
 	}
@@ -132,12 +132,12 @@ func TestSearchRequiresEveryTokenInTitleBodyTagOrID(t *testing.T) {
 	addJobforge(t, home)
 	when := mustTime(t, stamp)
 	writeTicket(t, home, ticketDoc{
-		ID: "jobforge-0042", Repo: "jobforge", Title: "Alpha", Status: "open",
+		ID: "jobforge-0000001a-ticket", Repo: "jobforge", Title: "Alpha", Status: "open",
 		Tags: []string{"Queue"}, CreatedAt: stamp, UpdatedAt: stamp, Mtime: when,
 		Body: "beta detail\n",
 	})
 	writeTicket(t, home, ticketDoc{
-		ID: "jobforge-0007", Repo: "jobforge", Title: "Plain", Status: "open",
+		ID: "jobforge-00000007-ticket", Repo: "jobforge", Title: "Plain", Status: "open",
 		CreatedAt: stamp, UpdatedAt: stamp, Mtime: when, Body: "nothing\n",
 	})
 
@@ -145,16 +145,16 @@ func TestSearchRequiresEveryTokenInTitleBodyTagOrID(t *testing.T) {
 		query string
 		want  string
 	}{
-		{"alpha beta", "jobforge-0042\topen\t-\tAlpha\n"},
-		{"ALPHA QUEUE", "jobforge-0042\topen\t-\tAlpha\n"},
-		{"0042 beta", "jobforge-0042\topen\t-\tAlpha\n"},
-		{"JOBFORGE-0042", "jobforge-0042\topen\t-\tAlpha\n"},
-		{"alpha\u00a0beta", "jobforge-0042\topen\t-\tAlpha\n"},
-		{"  alpha   beta  ", "jobforge-0042\topen\t-\tAlpha\n"},
+		{"alpha beta", "jobforge-0000001a-ticket\topen\t-\tAlpha\n"},
+		{"ALPHA QUEUE", "jobforge-0000001a-ticket\topen\t-\tAlpha\n"},
+		{"0000001a beta", "jobforge-0000001a-ticket\topen\t-\tAlpha\n"},
+		{"JOBFORGE-0000001A", "jobforge-0000001a-ticket\topen\t-\tAlpha\n"},
+		{"alpha\u00a0beta", "jobforge-0000001a-ticket\topen\t-\tAlpha\n"},
+		{"  alpha   beta  ", "jobforge-0000001a-ticket\topen\t-\tAlpha\n"},
 		{"alpha missing", ""},
-		{"0007", "jobforge-0007\topen\t-\tPlain\n"},
-		{"beta", "jobforge-0042\topen\t-\tAlpha\n"},
-		{"queue", "jobforge-0042\topen\t-\tAlpha\n"},
+		{"0007", "jobforge-00000007-ticket\topen\t-\tPlain\n"},
+		{"beta", "jobforge-0000001a-ticket\topen\t-\tAlpha\n"},
+		{"queue", "jobforge-0000001a-ticket\topen\t-\tAlpha\n"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.query, func(t *testing.T) {
@@ -170,7 +170,7 @@ func TestSearchIgnoresPriorityBranchAndExternalReference(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "parkway")
 	addJobforge(t, home)
 	writeTicket(t, home, ticketDoc{
-		ID: "jobforge-0001", Repo: "jobforge", Title: "Keep", Status: "completed",
+		ID: "jobforge-00000001-ticket", Repo: "jobforge", Title: "Keep", Status: "completed",
 		Priority: "critical", Tags: []string{"kept"}, Branch: "feat/onlybranch",
 		ExternalID: "EXTONLY99", ExternalURL: "https://example.invalid/urlonlytoken",
 		CreatedAt: stamp, UpdatedAt: stamp, Body: "visible body word\n",
@@ -185,7 +185,7 @@ func TestSearchIgnoresPriorityBranchAndExternalReference(t *testing.T) {
 		})
 	}
 	stdout, stderr, code := runPK(t, home, "search", "visible")
-	const want = "jobforge-0001\tcompleted\tcritical\tKeep\n"
+	const want = "jobforge-00000001-ticket\tcompleted\tcritical\tKeep\n"
 	if code != 0 || stderr != "" || stdout != want {
 		t.Fatalf("stdout = %q exit %d\n%s", stdout, code, stderr)
 	}
@@ -198,21 +198,21 @@ func TestSearchMatchesAcrossReposAndStatuses(t *testing.T) {
 		t.Fatalf("repo add: exit %d\n%s", code, stderr)
 	}
 	docs := []ticketDoc{
-		{ID: "other-0001", Repo: "other", Title: "RETRY", Status: "in-progress", Tags: []string{"Storm"}, UpdatedAt: "2026-12-10T20:00:00-05:00", Body: "x\n"},
-		{ID: "other-0002", Repo: "other", Title: "Quiet", Status: "closed", UpdatedAt: "2026-12-10T12:00:00-05:00", Body: "The retry storm passed.\n"},
-		{ID: "jobforge-0001", Repo: "jobforge", Title: "Retry storm", Status: "completed", UpdatedAt: "2026-12-10T11:00:00-05:00", Body: "done\n"},
-		{ID: "jobforge-0005", Repo: "jobforge", Title: "retry storm", Status: "open", UpdatedAt: "2026-12-10T09:00:00-05:00", Body: "open\n"},
-		{ID: "jobforge-0003", Repo: "jobforge", Title: "Retry only", Status: "open", UpdatedAt: "2026-12-10T21:00:00-05:00", Body: "unrelated\n"},
+		{ID: "other-00000001-ticket", Repo: "other", Title: "RETRY", Status: "in-progress", Tags: []string{"Storm"}, UpdatedAt: "2026-12-10T20:00:00Z", Body: "x\n"},
+		{ID: "other-00000002-ticket", Repo: "other", Title: "Quiet", Status: "closed", UpdatedAt: "2026-12-10T12:00:00Z", Body: "The retry storm passed.\n"},
+		{ID: "jobforge-00000001-ticket", Repo: "jobforge", Title: "Retry storm", Status: "completed", UpdatedAt: "2026-12-10T11:00:00Z", Body: "done\n"},
+		{ID: "jobforge-00000005-ticket", Repo: "jobforge", Title: "retry storm", Status: "open", UpdatedAt: "2026-12-10T09:00:00Z", Body: "open\n"},
+		{ID: "jobforge-00000003-ticket", Repo: "jobforge", Title: "Retry only", Status: "open", UpdatedAt: "2026-12-10T21:00:00Z", Body: "unrelated\n"},
 	}
 	for _, doc := range docs {
 		doc.CreatedAt = stamp
 		doc.Mtime = mustTime(t, doc.UpdatedAt)
 		writeTicket(t, home, doc)
 	}
-	const all = "other-0001\tin-progress\t-\tRETRY\n" +
-		"other-0002\tclosed\t-\tQuiet\n" +
-		"jobforge-0001\tcompleted\t-\tRetry storm\n" +
-		"jobforge-0005\topen\t-\tretry storm\n"
+	const all = "other-00000001-ticket\tin-progress\t-\tRETRY\n" +
+		"other-00000002-ticket\tclosed\t-\tQuiet\n" +
+		"jobforge-00000001-ticket\tcompleted\t-\tRetry storm\n" +
+		"jobforge-00000005-ticket\topen\t-\tretry storm\n"
 	for _, query := range []string{"retry storm", "RETRY STORM"} {
 		t.Run(query, func(t *testing.T) {
 			stdout, stderr, code := runPK(t, home, "search", query)
@@ -223,13 +223,13 @@ func TestSearchMatchesAcrossReposAndStatuses(t *testing.T) {
 	}
 
 	stdout, stderr, code := runPK(t, home, "search", "--repo", "jobforge", "retry storm")
-	const jobforgeOnly = "jobforge-0001\tcompleted\t-\tRetry storm\n" +
-		"jobforge-0005\topen\t-\tretry storm\n"
+	const jobforgeOnly = "jobforge-00000001-ticket\tcompleted\t-\tRetry storm\n" +
+		"jobforge-00000005-ticket\topen\t-\tretry storm\n"
 	if code != 0 || stderr != "" || stdout != jobforgeOnly {
 		t.Fatalf("repo stdout = %q exit %d\n%s", stdout, code, stderr)
 	}
 	stdout, stderr, code = runPK(t, home, "search", "--status", "closed", "retry storm")
-	if code != 0 || stderr != "" || stdout != "other-0002\tclosed\t-\tQuiet\n" {
+	if code != 0 || stderr != "" || stdout != "other-00000002-ticket\tclosed\t-\tQuiet\n" {
 		t.Fatalf("status stdout = %q exit %d\n%s", stdout, code, stderr)
 	}
 	stdout, stderr, code = runPK(t, home, "search", "--repo", "jobforge", "--status", "closed", "retry storm")
@@ -246,7 +246,7 @@ func TestSearchMatchesAcrossReposAndStatuses(t *testing.T) {
 		t.Fatalf("list tag case stdout = %q exit %d\n%s", stdout, code, stderr)
 	}
 	stdout, stderr, code = runPK(t, home, "list", "other", "--tag", "Storm")
-	if code != 0 || stderr != "" || stdout != "other-0001\tin-progress\t-\tRETRY\n" {
+	if code != 0 || stderr != "" || stdout != "other-00000001-ticket\tin-progress\t-\tRETRY\n" {
 		t.Fatalf("list exact tag stdout = %q exit %d\n%s", stdout, code, stderr)
 	}
 }
@@ -326,17 +326,17 @@ func TestSearchUnknownRepoAndBadStatus(t *testing.T) {
 	})
 }
 
-func TestSearchOrdersByRecencyThenSequence(t *testing.T) {
+func TestSearchOrdersByUpdatedAtThenID(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "parkway")
 	addJobforge(t, home)
 	if _, stderr, code := runPK(t, home, "repo", "add", "other", "--git-url", "https://github.com/org/other.git"); code != 0 {
 		t.Fatalf("repo add: exit %d\n%s", code, stderr)
 	}
 	docs := []ticketDoc{
-		{ID: "jobforge-0002", Repo: "jobforge", Title: "NewerUpdate", Status: "open", UpdatedAt: "2026-12-10T18:00:00-05:00", Mtime: mustTime(t, "2026-12-10T10:00:00-05:00")},
-		{ID: "jobforge-0001", Repo: "jobforge", Title: "NewerFile", Status: "closed", UpdatedAt: "2026-12-10T10:00:00-05:00", Mtime: mustTime(t, "2026-12-10T16:00:00-05:00")},
-		{ID: "other-0001", Repo: "other", Title: "SameTime", Status: "completed", UpdatedAt: "2026-12-10T12:00:00-05:00", Mtime: mustTime(t, "2026-12-10T12:00:00-05:00")},
-		{ID: "jobforge-0009", Repo: "jobforge", Title: "LaterSeq", Status: "open", UpdatedAt: "2026-12-10T12:00:00-05:00", Mtime: mustTime(t, "2026-12-10T12:00:00-05:00")},
+		{ID: "jobforge-00000002-ticket", Repo: "jobforge", Title: "NewerUpdate", Status: "open", UpdatedAt: "2026-12-10T18:00:00Z", Mtime: mustTime(t, "2026-12-10T10:00:00Z")},
+		{ID: "jobforge-00000001-ticket", Repo: "jobforge", Title: "NewerFile", Status: "closed", UpdatedAt: "2026-12-10T10:00:00Z", Mtime: mustTime(t, "2026-12-10T16:00:00Z")},
+		{ID: "other-00000001-ticket", Repo: "other", Title: "SameTime", Status: "completed", UpdatedAt: "2026-12-10T12:00:00Z", Mtime: mustTime(t, "2026-12-10T12:00:00Z")},
+		{ID: "jobforge-00000009-ticket", Repo: "jobforge", Title: "LaterSeq", Status: "open", UpdatedAt: "2026-12-10T12:00:00Z", Mtime: mustTime(t, "2026-12-10T12:00:00Z")},
 	}
 	for _, doc := range docs {
 		doc.CreatedAt = stamp
@@ -344,10 +344,10 @@ func TestSearchOrdersByRecencyThenSequence(t *testing.T) {
 		writeTicket(t, home, doc)
 	}
 	stdout, stderr, code := runPK(t, home, "search", "hit")
-	const want = "jobforge-0002\topen\t-\tNewerUpdate\n" +
-		"jobforge-0001\tclosed\t-\tNewerFile\n" +
-		"other-0001\tcompleted\t-\tSameTime\n" +
-		"jobforge-0009\topen\t-\tLaterSeq\n"
+	const want = "jobforge-00000002-ticket\topen\t-\tNewerUpdate\n" +
+		"jobforge-00000009-ticket\topen\t-\tLaterSeq\n" +
+		"other-00000001-ticket\tcompleted\t-\tSameTime\n" +
+		"jobforge-00000001-ticket\tclosed\t-\tNewerFile\n"
 	if code != 0 || stderr != "" || stdout != want {
 		t.Fatalf("stdout = %q exit %d\n%s", stdout, code, stderr)
 	}
@@ -358,10 +358,10 @@ func TestSearchOrdersByRecencyThenSequence(t *testing.T) {
 			t.Fatalf("repo add: exit %d\n%s", code, stderr)
 		}
 		addJobforge(t, home)
-		when := mustTime(t, "2026-12-10T12:00:00-05:00")
+		when := mustTime(t, "2026-12-10T12:00:00Z")
 		docs := []ticketDoc{
-			{ID: "other-0001", Repo: "other", Title: "LaterID", Status: "open", UpdatedAt: "2026-12-10T12:00:00-05:00", Mtime: when},
-			{ID: "jobforge-0001", Repo: "jobforge", Title: "EarlierID", Status: "closed", UpdatedAt: "2026-12-10T12:00:00-05:00", Mtime: when},
+			{ID: "other-00000001-ticket", Repo: "other", Title: "LaterID", Status: "open", UpdatedAt: "2026-12-10T12:00:00Z", Mtime: when},
+			{ID: "jobforge-00000001-ticket", Repo: "jobforge", Title: "EarlierID", Status: "closed", UpdatedAt: "2026-12-10T12:00:00Z", Mtime: when},
 		}
 		for _, doc := range docs {
 			doc.CreatedAt = stamp
@@ -369,8 +369,8 @@ func TestSearchOrdersByRecencyThenSequence(t *testing.T) {
 			writeTicket(t, home, doc)
 		}
 		stdout, stderr, code := runPK(t, home, "search", "hit")
-		const want = "jobforge-0001\tclosed\t-\tEarlierID\n" +
-			"other-0001\topen\t-\tLaterID\n"
+		const want = "jobforge-00000001-ticket\tclosed\t-\tEarlierID\n" +
+			"other-00000001-ticket\topen\t-\tLaterID\n"
 		if code != 0 || stderr != "" || stdout != want {
 			t.Fatalf("stdout = %q exit %d\n%s", stdout, code, stderr)
 		}
@@ -381,7 +381,7 @@ func TestSearchJSONUsesListShape(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "parkway")
 	addJobforge(t, home)
 	writeTicket(t, home, ticketDoc{
-		ID: "jobforge-0001", Repo: "jobforge", Title: "Worker retry storm when queue broker hiccups",
+		ID: "jobforge-00000001-ticket", Repo: "jobforge", Title: "Worker retry storm when queue broker hiccups",
 		Status: "open", Priority: "high", Tags: []string{"queue"},
 		CreatedAt: stamp, UpdatedAt: stamp, Body: "secret body\n",
 	})
@@ -413,7 +413,7 @@ func TestSearchJSONUsesListShape(t *testing.T) {
 		t.Fatalf("envelope %+v", env)
 	}
 	got := env.Data.Tickets[0]
-	if got.ID != "jobforge-0001" || got.Repo != "jobforge" || got.Title != "Worker retry storm when queue broker hiccups" || got.Status != "open" {
+	if got.ID != "jobforge-00000001-ticket" || got.Repo != "jobforge" || got.Title != "Worker retry storm when queue broker hiccups" || got.Status != "open" {
 		t.Fatalf("ticket = %+v", got)
 	}
 	if got.Priority == nil || *got.Priority != "high" || strings.Join(got.Tags, ",") != "queue" || got.Branch != nil || got.ExternalID != nil || got.UpdatedAt != stamp {
@@ -450,15 +450,15 @@ func TestSearchFindsDirectBodyEdit(t *testing.T) {
 	addJobforge(t, home)
 	when := mustTime(t, stamp)
 	path := writeTicket(t, home, ticketDoc{
-		ID: "jobforge-0001", Repo: "jobforge", Title: "Keep", Status: "open",
+		ID: "jobforge-00000001-ticket", Repo: "jobforge", Title: "Keep", Status: "open",
 		CreatedAt: stamp, UpdatedAt: stamp, Mtime: when, Body: "alpha word\n",
 	})
 	gone := writeTicket(t, home, ticketDoc{
-		ID: "jobforge-0002", Repo: "jobforge", Title: "Gone", Status: "open",
+		ID: "jobforge-00000002-ticket", Repo: "jobforge", Title: "Gone", Status: "open",
 		CreatedAt: stamp, UpdatedAt: stamp, Mtime: when, Body: "alpha word\n",
 	})
 	stdout, stderr, code := runPK(t, home, "search", "alpha")
-	const both = "jobforge-0001\topen\t-\tKeep\njobforge-0002\topen\t-\tGone\n"
+	const both = "jobforge-00000001-ticket\topen\t-\tKeep\njobforge-00000002-ticket\topen\t-\tGone\n"
 	if code != 0 || stderr != "" || stdout != both {
 		t.Fatalf("stdout = %q exit %d\n%s", stdout, code, stderr)
 	}
@@ -473,16 +473,16 @@ func TestSearchFindsDirectBodyEdit(t *testing.T) {
 	if err := os.WriteFile(path, []byte(edited), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	later := mustTime(t, "2026-12-10T18:00:00-05:00")
+	later := mustTime(t, "2026-12-10T18:00:00Z")
 	if err := os.Chtimes(path, later, later); err != nil {
 		t.Fatal(err)
 	}
-	stdout, stderr, code = runPK(t, home, "show", "jobforge-0001")
+	stdout, stderr, code = runPK(t, home, "show", "jobforge-00000001-ticket")
 	if code != 0 || stderr != "" || stdout != edited {
 		t.Fatalf("show = %q exit %d\n%s", stdout, code, stderr)
 	}
 	stdout, stderr, code = runPK(t, home, "search", "omega")
-	if code != 0 || stderr != "" || stdout != "jobforge-0001\topen\t-\tKeep\n" {
+	if code != 0 || stderr != "" || stdout != "jobforge-00000001-ticket\topen\t-\tKeep\n" {
 		t.Fatalf("edited stdout = %q exit %d\n%s", stdout, code, stderr)
 	}
 	stdout, stderr, code = runPK(t, home, "search", "alpha")
@@ -513,13 +513,13 @@ func TestSearchIgnoresUnregisteredFiles(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "parkway")
 	addJobforge(t, home)
 	writeTicket(t, home, ticketDoc{
-		ID: "jobforge-0001", Repo: "jobforge", Title: "Kept", Status: "open",
+		ID: "jobforge-00000001-ticket", Repo: "jobforge", Title: "Kept", Status: "open",
 		CreatedAt: stamp, UpdatedAt: stamp, Body: "alpha\n",
 	})
 	plant(t, home, "issues/stray/stray-0001.md", "---\ntitle: alpha stray\n---\n\nalpha\n")
 	plant(t, home, "issues/jobforge/notes.md", "alpha\n")
 	stdout, stderr, code := runPK(t, home, "search", "alpha")
-	if code != 0 || stderr != "" || stdout != "jobforge-0001\topen\t-\tKept\n" {
+	if code != 0 || stderr != "" || stdout != "jobforge-00000001-ticket\topen\t-\tKept\n" {
 		t.Fatalf("stdout = %q exit %d\n%s", stdout, code, stderr)
 	}
 }
@@ -528,12 +528,12 @@ func TestSearchDoesNotSkipUnreadableTicket(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "parkway")
 	addJobforge(t, home)
 	writeTicket(t, home, ticketDoc{
-		ID: "jobforge-0001", Repo: "jobforge", Title: "Keep", Status: "open",
+		ID: "jobforge-00000001-ticket", Repo: "jobforge", Title: "Keep", Status: "open",
 		CreatedAt: stamp, UpdatedAt: stamp, Body: "alpha\n",
 	})
-	plant(t, home, "issues/jobforge/jobforge-0002.md", "---\nid: jobforge-2\nrepo: jobforge\ntitle: Bad\nstatus: open\ncreated_at: "+stamp+"\nupdated_at: "+stamp+"\n---\n\nalpha\n")
+	plant(t, home, "issues/jobforge/jobforge-00000002-ticket.md", "---\nid: jobforge-2\nrepo: jobforge\ntitle: Bad\nstatus: open\ncreated_at: "+stamp+"\nupdated_at: "+stamp+"\n---\n\nalpha\n")
 	stdout, stderr, code := runPK(t, home, "search", "alpha")
-	if code != 1 || stdout != "" || !strings.Contains(stderr, "issues/jobforge/jobforge-0002.md") {
+	if code != 1 || stdout != "" || !strings.Contains(stderr, "issues/jobforge/jobforge-00000002-ticket.md") {
 		t.Fatalf("exit %d\nstdout %q\nstderr %s", code, stdout, stderr)
 	}
 	stdout, stderr, code = runPK(t, home, "--json", "search", "alpha")
@@ -541,7 +541,7 @@ func TestSearchDoesNotSkipUnreadableTicket(t *testing.T) {
 		t.Fatalf("json exit %d\n%s\n%s", code, stdout, stderr)
 	}
 	env := decodeEnv(t, stdout)
-	if env.Error == nil || env.Error.Code != "parse" || !strings.Contains(env.Error.Message, "issues/jobforge/jobforge-0002.md") {
+	if env.Error == nil || env.Error.Code != "parse" || !strings.Contains(env.Error.Message, "issues/jobforge/jobforge-00000002-ticket.md") {
 		t.Fatalf("error = %+v", env.Error)
 	}
 }

@@ -16,8 +16,8 @@ v1 is a local CLI and store for one person on one machine. An agent or a person 
 | Topic | This spec |
 | --- | --- |
 | Status | `open`, `in-progress`, `completed`, `closed` |
-| **Repo** record | Id, git URL, and the id counter |
-| **Ticket** file | `issues/<repo>/<id>.md`, with no slug and no worktree field |
+| **Repo** record | Id and git URL. No counter |
+| **Ticket** file | `issues/<repo>/<id>.md`. The id is the **Repo**, a **Suffix**, and a **Slug**. No worktree field |
 | Git URL | Stored on the **Repo** only |
 | **Branch** | Empty at creation. Set later with `--branch`. Parkway does not create the git branch |
 | `pk promote` | Prints a payload. Does not use the network and does not change the **Ticket** |
@@ -47,7 +47,7 @@ $PARKWAY_HOME/
 ├── index.sqlite
 ├── issues/
 │   └── jobforge/
-│       └── jobforge-0001.md
+│       └── jobforge-k7m2qx4p-worker-retry-storm-when-queue-broker-hiccups.md
 └── templates/
     └── default.md
 ```
@@ -62,23 +62,19 @@ There is no `config.toml` in v1.
 [[repos]]
 id = "jobforge"
 git_url = "git@github.com:org/jobforge.git"
-next_id = 1
 
 [[repos]]
 id = "JF"
 git_url = "git@github.com:org/auth-service.git"
-next_id = 4
 ```
 
-`git_url` is the string the user typed. `next_id` is the next sequence integer to allocate. A new **Repo** starts at `1`. The counter never decreases.
+`git_url` is the string the user typed. A field the struct does not have, including `next_id`, is a `parse` error.
 
 A **Repo** id:
 
 - is case-sensitive (`JF` and `jf` are different ids)
-- is non-empty
-- uses only ASCII letters, digits, `.`, `_`, and `-`
-- starts with a letter or digit
-- does not end with `-`
+- is one or more ASCII letters, `[A-Za-z]+`
+- contains no digits, `.`, `_`, or `-`
 
 ### URL comparison
 
@@ -107,7 +103,7 @@ These are different **Repos**:
 
 | Situation | Result |
 | --- | --- |
-| New id, URL key not registered | Create the **Repo** with `next_id = 1` |
+| New id, URL key not registered | Create the **Repo** |
 | New id, URL key already registered | Error `conflict`, naming the existing id. Write nothing |
 | Existing id, URL key is that same **Repo** | Replace `git_url` with the typed spelling |
 | Existing id, URL key belongs to another **Repo** | Error `conflict`. Write nothing |
@@ -117,33 +113,33 @@ A duplicate `id` inside `repos.toml` is a `parse` error.
 
 ## Ticket id
 
-A **Ticket id** is `{repo}-{sequence}`. The sequence is the trailing hyphen and the digits after it. `job-forge-10000` is **Repo** `job-forge`, sequence `10000`. `jobforge-0001` and `jobforge-1` are the same **Ticket**.
+A **Ticket id** is `{repo}-{suffix}-{slug}`. The first hyphen is the **Repo** boundary, because a **Repo** id contains no hyphen. `jobforge-k7m2qx4p-retry-storm` is **Repo** `jobforge`, **Suffix** `k7m2qx4p`, **Slug** `retry-storm`.
 
-The canonical id zero-pads sequences below 10000 to four digits, then uses the full decimal form:
+The **Suffix** is 8 characters from Crockford base32 (`0-9` and `a-z` without `i`, `l`, `o`, `u`), drawn from `crypto/rand`. If that file already exists, mint another suffix. Eight failures is an error.
 
-- `1` → `jobforge-0001`
-- `9999` → `jobforge-9999`
-- `10000` → `jobforge-10000`
+The **Slug** is taken from the title at creation: NFKD, drop combining marks, drop apostrophes, lowercase, turn other non-alphanumeric runs into one hyphen, trim hyphens, and cut to 48 characters on a hyphen when the cut lands inside a word. An empty slug is `ticket`. `pk update --title` does not change the id or the file name.
 
-Commands accept any all-digit spelling of the same integer. Every id they print is canonical. Ordering by id uses the integer, never the filename.
+Commands require that full id. `jobforge-1` and `jobforge-0001` are invalid. There is no sequence and no alias.
 
-The file path is `issues/<repo>/<canonical-id>.md`.
+The file path is `issues/<repo>/<id>.md`.
 
 Allocation, under the lock:
 
-1. Read `next_id` as `N` and write `next_id = N+1` to `repos.toml` before creating the file.
-2. Write the **Ticket** file for `N`.
+1. Mint a suffix whose file does not exist.
+2. Write the **Ticket** file.
 3. Update the index.
 
-If the file write fails, `N` is still consumed. A later `pk new` receives `N+1`. Crash recovery in `pk reindex` advances `next_id` when it sees a file whose sequence is greater than or equal to `next_id`. It never lowers the counter.
+`repos.toml` does not change. If the file write fails, no **Ticket** file remains. If the file is written and the index update fails, the command exits `1`, the file stays, and the error names the **Ticket id**.
 
-Deleting a file by hand does not return the id to the pool.
+Deleting a file by hand does not affect the next id. The next `pk new` mints a new suffix.
+
+Letter-only **Repo** ids and the frozen slug are [ADR 0001](adr/0001-letter-repo-ids-and-frozen-slugs.md). The op log that will replace the **Ticket** file as the record is [ADR 0002](adr/0002-op-log-is-the-record.md). This spec still treats the **Ticket** file as the record.
 
 ## Ticket file
 
 ```markdown
 ---
-id: jobforge-0001
+id: jobforge-k7m2qx4p-worker-retry-storm-when-queue-broker-hiccups
 repo: jobforge
 title: Worker retry storm when queue broker hiccups
 status: open
@@ -154,8 +150,8 @@ tags:
 branch: feat/retry-storm
 external_id: JF-123
 external_url: https://example.invalid/browse/JF-123
-created_at: 2026-12-10T12:20:00-05:00
-updated_at: 2026-12-10T12:20:00-05:00
+created_at: 2026-12-10T17:20:00Z
+updated_at: 2026-12-10T17:20:00Z
 ---
 
 ## Context
@@ -178,8 +174,10 @@ Omit `priority`, `tags`, `branch`, `external_id`, and `external_url` when they a
 | `tags` | Case-sensitive set. No empty tag. No newlines |
 | `branch` | The work branch name, once the person or the agent has created it. No newline. Parkway does not check that the name exists in git |
 | `external_id`, `external_url` | Opaque strings. No format check |
-| `created_at` | Set once, RFC3339 local time with a numeric offset, second precision |
+| `created_at` | Set once, UTC, second precision, written as RFC3339 with a `Z` suffix |
 | `updated_at` | Set on each CLI write that changes the file, same timestamp format |
+
+On read, `Z` and `+00:00` are the same instant. Any other offset is a `parse` error. A read does not rewrite a file only to turn `+00:00` into `Z`.
 
 The body is freeform Markdown. `templates/default.md` is body text only. `pk new` copies it into the new file. If the template is missing, Parkway writes this built-in text there and uses it:
 
@@ -228,7 +226,6 @@ Two updates of one **Ticket** can both succeed. The last rename is the file that
 CREATE TABLE tickets (
   id TEXT PRIMARY KEY,
   repo TEXT NOT NULL,
-  seq INTEGER NOT NULL,
   title TEXT NOT NULL,
   status TEXT NOT NULL,
   priority TEXT,
@@ -246,7 +243,7 @@ CREATE TABLE tickets (
 
 `tags` is a JSON array. `pk reindex` rebuilds this table from disk.
 
-Before `pk show`, `pk list`, `pk search`, `pk update`, `pk promote`, or `pk repo list` answers, Parkway stats each file in scope. A missing indexed file drops its row. A new file, or a file whose size or mtime differs, is parsed and upserted. Recency for ordering is the later of `updated_at` and the file mtime.
+Before `pk show`, `pk list`, `pk search`, `pk update`, `pk promote`, or `pk repo list` answers, Parkway stats each file in scope. A missing indexed file drops its row. A new file, or a file whose size or mtime differs, is parsed and upserted. Ordering uses `updated_at`, not the file mtime.
 
 `pk list`, `pk show`, `pk update`, and `pk search` stay under 50 ms for 5,000 **Tickets** on a local disk, aside from a cold `pk reindex`. Ship a benchmark. Do not fail CI on a shared runner's wall clock.
 
@@ -289,7 +286,7 @@ Registers or updates a spelling, per the table above. `--git-url` is required. T
 JSON `data`:
 
 ```json
-{"repo": {"id": "jobforge", "git_url": "git@github.com:org/jobforge.git", "next_id": 1}}
+{"repo": {"id": "jobforge", "git_url": "git@github.com:org/jobforge.git"}}
 ```
 
 ### `pk repo list`
@@ -328,18 +325,18 @@ Requires one **Repo**. With no **Repo**, exit `usage` and name `pk repo list`. A
 
 Default statuses are `open` and `in-progress`. Repeatable `--status` replaces that default. Repeatable `--tag` keeps **Tickets** that contain every given tag (case-sensitive). Repeatable `--priority` keeps **Tickets** whose priority is one of the given values. An unset priority matches no `--priority` filter.
 
-Order by recency descending, then by sequence ascending.
+Order by `updated_at` descending, then by **Ticket id** byte order ascending.
 
 Human line, tab-separated. Priority is `-` when unset:
 
 ```text
-jobforge-0001	open	high	Worker retry storm when queue broker hiccups
+jobforge-k7m2qx4p-worker-retry-storm-when-queue-broker-hiccups	open	high	Worker retry storm when queue broker hiccups
 ```
 
 JSON `data`:
 
 ```json
-{"tickets": [{"id": "jobforge-0001", "repo": "jobforge", "title": "...", "status": "open", "priority": "high", "tags": ["queue"], "branch": null, "external_id": null, "updated_at": "2026-12-10T12:20:00-05:00"}]}
+{"tickets": [{"id": "jobforge-k7m2qx4p-worker-retry-storm-when-queue-broker-hiccups", "repo": "jobforge", "title": "...", "status": "open", "priority": "high", "tags": ["queue"], "branch": null, "external_id": null, "updated_at": "2026-12-10T17:20:00Z"}]}
 ```
 
 List objects omit the body.
@@ -352,7 +349,7 @@ JSON `data.ticket`:
 
 ```json
 {
-  "id": "jobforge-0001",
+  "id": "jobforge-k7m2qx4p-worker-retry-storm-when-queue-broker-hiccups",
   "repo": "jobforge",
   "title": "Worker retry storm when queue broker hiccups",
   "status": "open",
@@ -361,10 +358,10 @@ JSON `data.ticket`:
   "branch": null,
   "external_id": null,
   "external_url": null,
-  "created_at": "2026-12-10T12:20:00-05:00",
-  "updated_at": "2026-12-10T12:20:00-05:00",
+  "created_at": "2026-12-10T17:20:00Z",
+  "updated_at": "2026-12-10T17:20:00Z",
   "body": "## Context\n",
-  "path": "issues/jobforge/jobforge-0001.md"
+  "path": "issues/jobforge/jobforge-k7m2qx4p-worker-retry-storm-when-queue-broker-hiccups.md"
 }
 ```
 
@@ -411,7 +408,7 @@ The payload fields are `id`, `repo`, `git_url`, `title`, `status`, `priority`, `
 JSON `data`:
 
 ```json
-{"payload": {"id": "jobforge-0001", "repo": "jobforge", "git_url": "git@github.com:org/jobforge.git", "title": "...", "status": "in-progress", "priority": null, "tags": [], "branch": "feat/retry-storm", "external_id": null, "external_url": null, "body": "..."}}
+{"payload": {"id": "jobforge-k7m2qx4p-worker-retry-storm-when-queue-broker-hiccups", "repo": "jobforge", "git_url": "git@github.com:org/jobforge.git", "title": "...", "status": "in-progress", "priority": null, "tags": [], "branch": "feat/retry-storm", "external_id": null, "external_url": null, "body": "..."}}
 ```
 
 When `external_id` is already set, it is in the payload so the caller updates that **External ticket** instead of creating another. The caller then runs `pk update --external-id --external-url`. That update still does not change status.
@@ -420,15 +417,13 @@ Human stdout is the same fields as `key: value` lines, null shown as `~`, a blan
 
 ### `pk reindex`
 
-Rebuilds `index.sqlite` from `issues/`. A directory under `issues/` that is not a registered **Repo** is a `parse` error. A file whose name is not `<canonical-id>.md`, or whose frontmatter disagrees with that path, is a `parse` error.
-
-When a file's sequence is greater than or equal to that **Repo**'s `next_id`, set `next_id` to sequence + 1 and add warning `counter_advanced`.
+Rebuilds `index.sqlite` from `issues/`. It does not change `repos.toml`. A directory under `issues/` that is not a registered **Repo** is a `parse` error. A file whose name is not `<id>.md`, or whose frontmatter disagrees with that path, is a `parse` error. A failed rebuild does not replace the index.
 
 JSON `data`: `{"tickets": <n>, "repos": <n>}`.
 
 ## Out of v1
 
-The binary has no `ui` or `web` command. It does not create git branches, record worktrees, delete **Tickets**, remove or rename **Repos**, call MCP, or read a config file. Filename slugs are not part of the path.
+The binary has no `ui` or `web` command. It does not create git branches, record worktrees, delete **Tickets**, remove or rename **Repos**, call MCP, or read a config file. The **Slug** is part of the **Ticket id** and the file name.
 
 ## Deliverables beyond the binary
 
@@ -440,18 +435,18 @@ Each row is a test.
 
 | # | Behavior |
 | --- | --- |
-| 1 | `pk repo add jobforge --git-url git@github.com:org/jobforge.git` creates `repos.toml` with `next_id = 1` |
+| 1 | `pk repo add jobforge --git-url git@github.com:org/jobforge.git` creates `repos.toml` with `id` and `git_url` and no `next_id` |
 | 2 | Adding `JF` with `https://github.com/org/jobforge.git` succeeds. Adding `other` with `ssh://git@GitHub.com/org/jobforge` after the SSH form is registered fails and names `jobforge` |
 | 3 | `pk repo add jobforge --git-url git@github.com:gerald/jobforge.git` fails and leaves the original URL in place |
 | 4 | Re-adding `jobforge` with a new spelling of the same remote updates `git_url` only |
 | 5 | Id `JF` and id `jf` can both exist when their remotes differ. Id `-x` and id `x-` are rejected |
-| 6 | `pk new jobforge "Retry storm"` writes `issues/jobforge/jobforge-0001.md`, status `open`, template body, no branch, no priority, no tags |
-| 7 | A second `pk new` writes `jobforge-0002`. After deleting `jobforge-0002.md` by hand, the next id is `jobforge-0003` |
-| 8 | Two concurrent `pk new` processes receive different ids, and `next_id` advances by 2 |
+| 6 | `pk new jobforge "Retry storm"` writes `issues/jobforge/jobforge-<suffix>-retry-storm.md`, status `open`, template body, no branch, no priority, no tags, and UTC timestamps ending in `Z` |
+| 7 | A second `pk new` writes a different id. After deleting that file by hand, the next `pk new` does not reuse it |
+| 8 | Two concurrent `pk new` processes receive different ids. `repos.toml` is unchanged |
 | 9 | `pk new` inside a checkout whose remotes do not match warns on stderr and still creates the file. Outside a checkout it does not warn |
 | 10 | `pk new` does not write a worktree path, a branch, or a git URL into the **Ticket** |
 | 11 | `pk list` with no **Repo** exits `2` and mentions `pk repo list`. `pk list missing` exits `1` |
-| 12 | `pk list jobforge` shows `open` and `in-progress` only, recency descending. `--status completed` shows completed **Tickets** |
+| 12 | `pk list jobforge` shows `open` and `in-progress` only, `updated_at` descending, then id ascending. `--status completed` shows completed **Tickets** |
 | 13 | `--tag a --tag b` requires both tags. `--priority high` skips **Tickets** with no priority |
 | 14 | `pk repo list` reports id, URL, and open / in-progress counts |
 | 15 | `pk update --status in-progress --branch feat/retry` sets those fields and leaves tags alone. `--branch=` removes the branch. Moving back to `open` keeps the branch |
@@ -460,8 +455,8 @@ Each row is a test.
 | 18 | `pk search "retry storm"` matches across **Repos** and across `completed` and `closed`. `--repo` and `--status` narrow it. Search is case-insensitive. `--tag` filters stay case-sensitive |
 | 19 | `pk promote` exits `0`, prints `git_url` from the registry and the full body, and leaves the file's bytes unchanged |
 | 20 | After `pk update --external-id JF-123 --external-url https://example.invalid/JF-123`, status is unchanged and a second `pk promote` includes that id |
-| 21 | `pk show jobforge-1` finds `jobforge-0001`. A sequence of `10000` is canonical as `jobforge-10000` |
-| 22 | `job-forge-10000` parses as **Repo** `job-forge`, sequence `10000` |
-| 23 | A hand-written file with sequence `50` while `next_id` is `3` makes `pk reindex` set `next_id` to `51` and warn |
+| 21 | Commands require the full id. `jobforge-1` and `jobforge-0001` are invalid. `pk update --title` does not change the id or the file name |
+| 22 | A **Repo** id is letters only. `job-forge` is rejected. `JF` and `jf` remain distinct |
+| 23 | `pk reindex` indexes a hand-written canonical file, does not change `repos.toml`, and does not warn. A file whose name is not a **Ticket id** is a `parse` error |
 | 24 | A frontmatter `id` that disagrees with the filename fails the read and names the path |
 | 25 | `--json` success and failure use the envelopes in this spec. A remote mismatch is exit `0` with a warning on stderr and in `warnings` |

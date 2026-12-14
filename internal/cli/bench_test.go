@@ -9,8 +9,17 @@ import (
 	"testing"
 
 	"github.com/geraldthewes/parkway/internal/cli"
-	"github.com/geraldthewes/parkway/internal/ticket"
 )
+
+func fixedID(repo string, n int) string {
+	const alphabet = "0123456789abcdefghjkmnpqrstvwxyz"
+	var buf [8]byte
+	for i := 7; i >= 0; i-- {
+		buf[i] = alphabet[n%32]
+		n /= 32
+	}
+	return repo + "-" + string(buf[:]) + "-ticket"
+}
 
 // BenchmarkListShowUpdateSearch builds 5,000 Tickets and runs pk list,
 // pk show, pk update, and pk search. Wall-clock time is not a pass/fail check.
@@ -36,9 +45,11 @@ func BenchmarkListShowUpdateSearch(b *testing.B) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		b.Fatal(err)
 	}
-	const when = "2026-12-10T12:20:00-05:00"
+	const when = "2026-12-10T12:20:00Z"
+	first := fixedID("jobforge", 1)
+	last := fixedID("jobforge", 5000)
 	for n := 1; n <= 5000; n++ {
-		id := ticket.CanonicalID("jobforge", n)
+		id := fixedID("jobforge", n)
 		title := "Ticket"
 		if n == 1 {
 			title = "Retry storm"
@@ -53,10 +64,10 @@ func BenchmarkListShowUpdateSearch(b *testing.B) {
 	i := 0
 	for b.Loop() {
 		listed := run("list", "jobforge")
-		if line := "jobforge-5000\topen\t-\tTicket\n"; !strings.Contains(listed, line) {
-			b.Fatalf("list(%q) did not include jobforge-5000\ngot %s\nwant %s", "jobforge", listed, line)
+		if line := last + "\topen\t-\tTicket\n"; !strings.Contains(listed, line) {
+			b.Fatalf("list(%q) did not include %s\ngot %s\nwant %s", "jobforge", last, listed, line)
 		}
-		shown := run("show", "jobforge-0001")
+		shown := run("show", first)
 		if !strings.Contains(shown, "Retry storm") {
 			b.Fatalf("show = %s", shown)
 		}
@@ -64,11 +75,11 @@ func BenchmarkListShowUpdateSearch(b *testing.B) {
 		if i%2 == 1 {
 			status = "open"
 		}
-		if id := run("update", "jobforge-0001", "--status", status); id != "jobforge-0001\n" {
+		if id := run("update", first, "--status", status); id != first+"\n" {
 			b.Fatalf("update = %q", id)
 		}
 		found := run("search", "retry storm")
-		want := "jobforge-0001\t" + status + "\t-\tRetry storm\n"
+		want := first + "\t" + status + "\t-\tRetry storm\n"
 		if found != want {
 			b.Fatalf("search = %q", found)
 		}

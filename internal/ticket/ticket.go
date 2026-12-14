@@ -55,9 +55,9 @@ type frontmatter struct {
 	UpdatedAt   string   `yaml:"updated_at"`
 }
 
-// Create allocates the next Ticket for repoID and writes its file.
-// The lock covers the next_id update and the file write. A failed file write
-// still consumes the sequence.
+// Create mints a Ticket id for repoID and writes its file.
+// The lock covers the mint and the file write. A failed file write
+// leaves repos.toml unchanged.
 func Create(home, repoID, title string) (Ticket, error) {
 	title, err := normalizeTitle(title)
 	if err != nil {
@@ -112,14 +112,11 @@ func allocate(home, repoID, title string) (tkt Ticket, gitURL string, err error)
 	}
 
 	repo := repos[idx]
-	seq := repo.NextID
-	repos[idx].NextID = seq + 1
-	if err = registry.Save(home, repos); err != nil {
+	id, err := mintID(home, repo.ID, title)
+	if err != nil {
 		return Ticket{}, "", err
 	}
-
-	id := CanonicalID(repo.ID, seq)
-	stamp := time.Now().Truncate(time.Second).Format("2006-01-02T15:04:05-07:00")
+	stamp := time.Now().UTC().Truncate(time.Second).Format(time.RFC3339)
 	tkt = Ticket{
 		ID:        id,
 		Repo:      repo.ID,
@@ -146,6 +143,26 @@ func allocate(home, repoID, title string) (tkt Ticket, gitURL string, err error)
 		return Ticket{}, "", err
 	}
 	return tkt, repo.GitURL, nil
+}
+
+func mintID(home, repo, title string) (string, error) {
+	slug := Slug(title)
+	dir := filepath.Join(home, "issues", repo)
+	for range 8 {
+		suffix, err := newSuffix()
+		if err != nil {
+			return "", err
+		}
+		id := CanonicalID(repo, suffix, slug)
+		_, err = os.Stat(filepath.Join(dir, id+".md"))
+		if errors.Is(err, os.ErrNotExist) {
+			return id, nil
+		}
+		if err != nil {
+			return "", err
+		}
+	}
+	return "", fmt.Errorf("could not mint a ticket id for %s", repo)
 }
 
 func normalizeTitle(title string) (string, error) {

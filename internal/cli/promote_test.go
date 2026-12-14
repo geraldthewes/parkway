@@ -13,7 +13,7 @@ func TestPromotePrintsGitURLAndFullBodyWithoutChangingFile(t *testing.T) {
 	addJobforge(t, home)
 	const body = "## Context\n\nThe queue retries forever.\n"
 	path := writeTicket(t, home, ticketDoc{
-		ID:        "jobforge-0001",
+		ID:        "jobforge-00000001-ticket",
 		Repo:      "jobforge",
 		Title:     "Retry storm",
 		Status:    "in-progress",
@@ -25,9 +25,9 @@ func TestPromotePrintsGitURLAndFullBodyWithoutChangingFile(t *testing.T) {
 	before := mustRead(t, path)
 	reposBefore := mustRead(t, filepath.Join(home, "repos.toml"))
 
-	stdout, stderr, code := runPK(t, home, "promote", "jobforge-0001")
+	stdout, stderr, code := runPK(t, home, "promote", "jobforge-00000001-ticket")
 
-	const want = "id: jobforge-0001\n" +
+	const want = "id: jobforge-00000001-ticket\n" +
 		"repo: jobforge\n" +
 		"git_url: git@github.com:org/jobforge.git\n" +
 		"title: Retry storm\n" +
@@ -55,7 +55,7 @@ func TestPromoteJSONPayloadUsesNullsAndOmitsShowFields(t *testing.T) {
 	addJobforge(t, home)
 	const body = "## Context\n\nThe queue retries forever.\n"
 	path := writeTicket(t, home, ticketDoc{
-		ID:        "jobforge-0001",
+		ID:        "jobforge-00000001-ticket",
 		Repo:      "jobforge",
 		Title:     "Retry storm",
 		Status:    "in-progress",
@@ -65,11 +65,11 @@ func TestPromoteJSONPayloadUsesNullsAndOmitsShowFields(t *testing.T) {
 		Body:      body,
 	})
 	before := mustRead(t, path)
-	const want = `{"ok":true,"warnings":[],"data":{"payload":{"id":"jobforge-0001","repo":"jobforge","git_url":"git@github.com:org/jobforge.git","title":"Retry storm","status":"in-progress","priority":null,"tags":[],"branch":"feat/retry-storm","external_id":null,"external_url":null,"body":"## Context\n\nThe queue retries forever.\n"}}}` + "\n"
+	const want = `{"ok":true,"warnings":[],"data":{"payload":{"id":"jobforge-00000001-ticket","repo":"jobforge","git_url":"git@github.com:org/jobforge.git","title":"Retry storm","status":"in-progress","priority":null,"tags":[],"branch":"feat/retry-storm","external_id":null,"external_url":null,"body":"## Context\n\nThe queue retries forever.\n"}}}` + "\n"
 
 	for _, args := range [][]string{
-		{"--json", "promote", "jobforge-0001"},
-		{"promote", "--json", "jobforge-0001"},
+		{"--json", "promote", "jobforge-00000001-ticket"},
+		{"promote", "--json", "jobforge-00000001-ticket"},
 	} {
 		t.Run(args[0], func(t *testing.T) {
 			stdout, stderr, code := runPK(t, home, args...)
@@ -88,7 +88,7 @@ func TestPromotePrintsSetFieldsAndTagArray(t *testing.T) {
 	addJobforge(t, home)
 	const body = "draft line without a trailing newline"
 	writeTicket(t, home, ticketDoc{
-		ID:        "jobforge-0001",
+		ID:        "jobforge-00000001-ticket",
 		Repo:      "jobforge",
 		Title:     "Retry storm",
 		Status:    "in-progress",
@@ -100,9 +100,9 @@ func TestPromotePrintsSetFieldsAndTagArray(t *testing.T) {
 		Body:      body,
 	})
 
-	stdout, stderr, code := runPK(t, home, "promote", "jobforge-0001")
+	stdout, stderr, code := runPK(t, home, "promote", "jobforge-00000001-ticket")
 
-	const want = "id: jobforge-0001\n" +
+	const want = "id: jobforge-00000001-ticket\n" +
 		"repo: jobforge\n" +
 		"git_url: git@github.com:org/jobforge.git\n" +
 		"title: Retry storm\n" +
@@ -124,7 +124,7 @@ func TestPromoteIncludesExternalIDWithoutChangingStatus(t *testing.T) {
 	addJobforge(t, home)
 	const body = "## Context\n\nThe queue retries forever.\n"
 	path := writeTicket(t, home, ticketDoc{
-		ID:        "jobforge-0001",
+		ID:        "jobforge-00000001-ticket",
 		Repo:      "jobforge",
 		Title:     "Retry storm",
 		Status:    "in-progress",
@@ -134,8 +134,8 @@ func TestPromoteIncludesExternalIDWithoutChangingStatus(t *testing.T) {
 		Body:      body,
 	})
 
-	stdout, stderr, code := runPK(t, home, "promote", "jobforge-0001")
-	const first = "id: jobforge-0001\n" +
+	stdout, stderr, code := runPK(t, home, "promote", "jobforge-00000001-ticket")
+	const first = "id: jobforge-00000001-ticket\n" +
 		"repo: jobforge\n" +
 		"git_url: git@github.com:org/jobforge.git\n" +
 		"title: Retry storm\n" +
@@ -151,8 +151,8 @@ func TestPromoteIncludesExternalIDWithoutChangingStatus(t *testing.T) {
 		t.Errorf("first promote exit %d\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
 	}
 
-	stdout, stderr, code = runPK(t, home, "update", "jobforge-0001", "--external-id", "JF-123", "--external-url", "https://example.invalid/JF-123")
-	if code != 0 || stderr != "" || stdout != "jobforge-0001\n" {
+	stdout, stderr, code = runPK(t, home, "update", "jobforge-00000001-ticket", "--external-id", "JF-123", "--external-url", "https://example.invalid/JF-123")
+	if code != 0 || stderr != "" || stdout != "jobforge-00000001-ticket\n" {
 		t.Fatalf("update exit %d stdout %q\n%s", code, stdout, stderr)
 	}
 	updated := mustRead(t, path)
@@ -161,8 +161,8 @@ func TestPromoteIncludesExternalIDWithoutChangingStatus(t *testing.T) {
 	}
 
 	before := mustRead(t, path)
-	stdout, stderr, code = runPK(t, home, "promote", "jobforge-0001")
-	const second = "id: jobforge-0001\n" +
+	stdout, stderr, code = runPK(t, home, "promote", "jobforge-00000001-ticket")
+	const second = "id: jobforge-00000001-ticket\n" +
 		"repo: jobforge\n" +
 		"git_url: git@github.com:org/jobforge.git\n" +
 		"title: Retry storm\n" +
@@ -181,8 +181,8 @@ func TestPromoteIncludesExternalIDWithoutChangingStatus(t *testing.T) {
 		t.Error("second promote changed the ticket file")
 	}
 
-	stdout, stderr, code = runPK(t, home, "--json", "promote", "jobforge-0001")
-	const jsonWant = `{"ok":true,"warnings":[],"data":{"payload":{"id":"jobforge-0001","repo":"jobforge","git_url":"git@github.com:org/jobforge.git","title":"Retry storm","status":"in-progress","priority":null,"tags":[],"branch":"feat/retry-storm","external_id":"JF-123","external_url":"https://example.invalid/JF-123","body":"## Context\n\nThe queue retries forever.\n"}}}` + "\n"
+	stdout, stderr, code = runPK(t, home, "--json", "promote", "jobforge-00000001-ticket")
+	const jsonWant = `{"ok":true,"warnings":[],"data":{"payload":{"id":"jobforge-00000001-ticket","repo":"jobforge","git_url":"git@github.com:org/jobforge.git","title":"Retry storm","status":"in-progress","priority":null,"tags":[],"branch":"feat/retry-storm","external_id":"JF-123","external_url":"https://example.invalid/JF-123","body":"## Context\n\nThe queue retries forever.\n"}}}` + "\n"
 	if code != 0 || stderr != "" || stdout != jsonWant {
 		t.Errorf("json promote exit %d\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
 	}
@@ -196,7 +196,7 @@ func TestPromotePrintsHandEditedBody(t *testing.T) {
 	addJobforge(t, home)
 	when := mustTime(t, stamp)
 	path := writeTicket(t, home, ticketDoc{
-		ID:        "jobforge-0001",
+		ID:        "jobforge-00000001-ticket",
 		Repo:      "jobforge",
 		Title:     "Retry storm",
 		Status:    "open",
@@ -205,7 +205,7 @@ func TestPromotePrintsHandEditedBody(t *testing.T) {
 		Mtime:     when,
 		Body:      "alpha word\n",
 	})
-	stdout, stderr, code := runPK(t, home, "promote", "jobforge-0001")
+	stdout, stderr, code := runPK(t, home, "promote", "jobforge-00000001-ticket")
 	if code != 0 || stderr != "" || !strings.HasSuffix(stdout, "\nalpha word\n") {
 		t.Errorf("first promote exit %d\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
 	}
@@ -218,13 +218,13 @@ func TestPromotePrintsHandEditedBody(t *testing.T) {
 	if err := os.WriteFile(path, []byte(edited), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	later := mustTime(t, "2026-12-10T18:00:00-05:00")
+	later := mustTime(t, "2026-12-10T18:00:00Z")
 	if err := os.Chtimes(path, later, later); err != nil {
 		t.Fatal(err)
 	}
 
-	stdout, stderr, code = runPK(t, home, "promote", "jobforge-1")
-	const want = "id: jobforge-0001\n" +
+	stdout, stderr, code = runPK(t, home, "promote", "jobforge-00000001-ticket")
+	const want = "id: jobforge-00000001-ticket\n" +
 		"repo: jobforge\n" +
 		"git_url: git@github.com:org/jobforge.git\n" +
 		"title: Retry storm\n" +
@@ -252,7 +252,7 @@ func TestPromotePrintsCurrentRegistrySpelling(t *testing.T) {
 	}
 	const body = "body\n"
 	path := writeTicket(t, home, ticketDoc{
-		ID:        "jobforge-0001",
+		ID:        "jobforge-00000001-ticket",
 		Repo:      "jobforge",
 		Title:     "Retry storm",
 		Status:    "open",
@@ -262,11 +262,11 @@ func TestPromotePrintsCurrentRegistrySpelling(t *testing.T) {
 	})
 	before := mustRead(t, path)
 
-	stdout, stderr, code := runPK(t, home, "promote", "jobforge-0001")
+	stdout, stderr, code := runPK(t, home, "promote", "jobforge-00000001-ticket")
 	if code != 0 || stderr != "" || !strings.Contains(stdout, "git_url: "+typed+"\n") {
 		t.Errorf("exit %d\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
 	}
-	stdout, stderr, code = runPK(t, home, "--json", "promote", "jobforge-0001")
+	stdout, stderr, code = runPK(t, home, "--json", "promote", "jobforge-00000001-ticket")
 	if code != 0 || stderr != "" || !strings.Contains(stdout, `"git_url":"`+typed+`"`) {
 		t.Errorf("json exit %d\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
 	}
@@ -276,7 +276,7 @@ func TestPromotePrintsCurrentRegistrySpelling(t *testing.T) {
 		t.Fatalf("respell: exit %d\n%s", code, stderr)
 	}
 	reposAfter := mustRead(t, filepath.Join(home, "repos.toml"))
-	stdout, stderr, code = runPK(t, home, "promote", "jobforge-0001")
+	stdout, stderr, code = runPK(t, home, "promote", "jobforge-00000001-ticket")
 	if code != 0 || stderr != "" || !strings.Contains(stdout, "git_url: "+spelling+"\n") {
 		t.Errorf("respell promote exit %d\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
 	}
@@ -294,36 +294,36 @@ func TestPromotePrintsCurrentRegistrySpelling(t *testing.T) {
 func TestPromoteUnknownIDIsNotFound(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "parkway")
 	addJobforge(t, home)
-	stdout, stderr, code := runPK(t, home, "promote", "jobforge-1")
-	if code != 1 || stdout != "" || !strings.Contains(stderr, `unknown ticket "jobforge-0001"`) {
+	stdout, stderr, code := runPK(t, home, "promote", "jobforge-00000001-ticket")
+	if code != 1 || stdout != "" || !strings.Contains(stderr, `unknown ticket "jobforge-00000001-ticket"`) {
 		t.Errorf("exit %d\nstdout %q\nstderr %s", code, stdout, stderr)
 	}
 
-	stdout, stderr, code = runPK(t, home, "--json", "promote", "jobforge-0099")
+	stdout, stderr, code = runPK(t, home, "--json", "promote", "jobforge-00000033-ticket")
 	if code != 1 || stderr != "" {
 		t.Errorf("json exit %d\n%s\n%s", code, stdout, stderr)
 	}
 	env := decodeEnv(t, stdout)
-	if env.Error == nil || env.Error.Code != "not_found" || !strings.Contains(env.Error.Message, "jobforge-0099") {
+	if env.Error == nil || env.Error.Code != "not_found" || !strings.Contains(env.Error.Message, "jobforge-00000033-ticket") {
 		t.Errorf("error = %+v", env.Error)
 	}
 
 	path := writeTicket(t, home, ticketDoc{
-		ID: "jobforge-0001", Repo: "jobforge", Title: "Retry storm", Status: "open",
+		ID: "jobforge-00000001-ticket", Repo: "jobforge", Title: "Retry storm", Status: "open",
 		CreatedAt: stamp, UpdatedAt: stamp, Body: "body\n",
 	})
-	if _, stderr, code := runPK(t, home, "promote", "jobforge-0001"); code != 0 {
+	if _, stderr, code := runPK(t, home, "promote", "jobforge-00000001-ticket"); code != 0 {
 		t.Errorf("promote existing: exit %d\n%s", code, stderr)
 	}
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
-	stdout, stderr, code = runPK(t, home, "--json", "promote", "jobforge-0001")
+	stdout, stderr, code = runPK(t, home, "--json", "promote", "jobforge-00000001-ticket")
 	if code != 1 || stderr != "" {
 		t.Errorf("deleted exit %d\n%s\n%s", code, stdout, stderr)
 	}
 	env = decodeEnv(t, stdout)
-	if env.Error == nil || env.Error.Code != "not_found" || !strings.Contains(env.Error.Message, "jobforge-0001") {
+	if env.Error == nil || env.Error.Code != "not_found" || !strings.Contains(env.Error.Message, "jobforge-00000001-ticket") {
 		t.Fatalf("deleted error = %+v", env.Error)
 	}
 }
@@ -332,31 +332,31 @@ func TestPromoteUnregisteredRepoIsNotFound(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "parkway")
 	addJobforge(t, home)
 	path := writeTicket(t, home, ticketDoc{
-		ID: "other-0001", Repo: "other", Title: "Elsewhere", Status: "open",
+		ID: "other-00000001-ticket", Repo: "other", Title: "Elsewhere", Status: "open",
 		CreatedAt: stamp, UpdatedAt: stamp, Body: "not this repo\n",
 	})
 	before := mustRead(t, path)
 
-	stdout, stderr, code := runPK(t, home, "promote", "other-1")
-	if code != 1 || stdout != "" || !strings.Contains(stderr, `unknown ticket "other-0001"`) {
+	stdout, stderr, code := runPK(t, home, "promote", "other-00000001-ticket")
+	if code != 1 || stdout != "" || !strings.Contains(stderr, `unknown ticket "other-00000001-ticket"`) {
 		t.Errorf("exit %d\nstdout %q\nstderr %s", code, stdout, stderr)
 	}
 	if !bytes.Equal(mustRead(t, path), before) {
 		t.Error("promote changed the unregistered ticket file")
 	}
 
-	stdout, stderr, code = runPK(t, home, "--json", "promote", "Jobforge-0001")
+	stdout, stderr, code = runPK(t, home, "--json", "promote", "Jobforge-k7m2qx4p-missing")
 	if code != 1 || stderr != "" {
 		t.Errorf("json exit %d\n%s\n%s", code, stdout, stderr)
 	}
 	env := decodeEnv(t, stdout)
-	if env.Error == nil || env.Error.Code != "not_found" || !strings.Contains(env.Error.Message, "Jobforge-0001") {
+	if env.Error == nil || env.Error.Code != "not_found" || !strings.Contains(env.Error.Message, "Jobforge-k7m2qx4p-missing") {
 		t.Errorf("error = %+v", env.Error)
 	}
 
 	empty := filepath.Join(t.TempDir(), "empty")
-	stdout, stderr, code = runPK(t, empty, "promote", "jobforge-0001")
-	if code != 1 || stdout != "" || !strings.Contains(stderr, `unknown ticket "jobforge-0001"`) {
+	stdout, stderr, code = runPK(t, empty, "promote", "jobforge-00000001-ticket")
+	if code != 1 || stdout != "" || !strings.Contains(stderr, `unknown ticket "jobforge-00000001-ticket"`) {
 		t.Fatalf("empty home exit %d\nstdout %q\nstderr %s", code, stdout, stderr)
 	}
 }
@@ -370,11 +370,11 @@ func TestPromoteMissingIDOrExtraArgIsUsage(t *testing.T) {
 		{[]string{"promote"}, "ticket id is required"},
 		{[]string{"--json", "promote"}, "ticket id is required"},
 		{[]string{"promote", "--json"}, "ticket id is required"},
-		{[]string{"promote", "jobforge-0001", "extra"}, "unexpected argument"},
-		{[]string{"promote", "jobforge-0001", "jobforge-0002"}, "unexpected argument"},
-		{[]string{"--json", "promote", "jobforge-1", "extra"}, "unexpected argument"},
-		{[]string{"promote", "--nope", "jobforge-0001"}, "unknown flag --nope"},
-		{[]string{"promote", "--status", "open", "jobforge-0001"}, "unknown flag --status"},
+		{[]string{"promote", "jobforge-00000001-ticket", "extra"}, "unexpected argument"},
+		{[]string{"promote", "jobforge-00000001-ticket", "jobforge-00000002-ticket"}, "unexpected argument"},
+		{[]string{"--json", "promote", "jobforge-00000001-ticket", "extra"}, "unexpected argument"},
+		{[]string{"promote", "--nope", "jobforge-00000001-ticket"}, "unknown flag --nope"},
+		{[]string{"promote", "--status", "open", "jobforge-00000001-ticket"}, "unknown flag --status"},
 	}
 	for _, tc := range cases {
 		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
@@ -446,7 +446,7 @@ func TestPromoteJSONEncodesTagsAndBody(t *testing.T) {
 	addJobforge(t, home)
 	const body = "a & b <c>"
 	writeTicket(t, home, ticketDoc{
-		ID:        "jobforge-0001",
+		ID:        "jobforge-00000001-ticket",
 		Repo:      "jobforge",
 		Title:     `Say "hello"`,
 		Status:    "open",
@@ -457,8 +457,8 @@ func TestPromoteJSONEncodesTagsAndBody(t *testing.T) {
 		Body:      body,
 	})
 
-	stdout, stderr, code := runPK(t, home, "promote", "jobforge-0001")
-	const human = "id: jobforge-0001\n" +
+	stdout, stderr, code := runPK(t, home, "promote", "jobforge-00000001-ticket")
+	const human = "id: jobforge-00000001-ticket\n" +
 		"repo: jobforge\n" +
 		"git_url: git@github.com:org/jobforge.git\n" +
 		"title: Say \"hello\"\n" +
@@ -474,8 +474,8 @@ func TestPromoteJSONEncodesTagsAndBody(t *testing.T) {
 		t.Errorf("exit %d\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
 	}
 
-	stdout, stderr, code = runPK(t, home, "--json", "promote", "jobforge-1")
-	const want = `{"ok":true,"warnings":[],"data":{"payload":{"id":"jobforge-0001","repo":"jobforge","git_url":"git@github.com:org/jobforge.git","title":"Say \"hello\"","status":"open","priority":"high","tags":["say \"hi\"","a&b","q,r"],"branch":null,"external_id":null,"external_url":null,"body":"a & b <c>"}}}` + "\n"
+	stdout, stderr, code = runPK(t, home, "--json", "promote", "jobforge-00000001-ticket")
+	const want = `{"ok":true,"warnings":[],"data":{"payload":{"id":"jobforge-00000001-ticket","repo":"jobforge","git_url":"git@github.com:org/jobforge.git","title":"Say \"hello\"","status":"open","priority":"high","tags":["say \"hi\"","a&b","q,r"],"branch":null,"external_id":null,"external_url":null,"body":"a & b <c>"}}}` + "\n"
 	if code != 0 || stderr != "" || stdout != want {
 		t.Fatalf("json exit %d\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
 	}
@@ -486,7 +486,7 @@ func TestPromoteIncludesExternalIDWhenURLIsUnset(t *testing.T) {
 	addJobforge(t, home)
 	const body = "draft\n"
 	writeTicket(t, home, ticketDoc{
-		ID:         "jobforge-0001",
+		ID:         "jobforge-00000001-ticket",
 		Repo:       "jobforge",
 		Title:      "Retry storm",
 		Status:     "open",
@@ -496,11 +496,11 @@ func TestPromoteIncludesExternalIDWhenURLIsUnset(t *testing.T) {
 		Body:       body,
 	})
 
-	stdout, stderr, code := runPK(t, home, "promote", "jobforge-0001")
+	stdout, stderr, code := runPK(t, home, "promote", "jobforge-00000001-ticket")
 	if code != 0 || stderr != "" || !strings.Contains(stdout, "external_id: JF-123\nexternal_url: ~\n\n"+body) {
 		t.Errorf("exit %d\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
 	}
-	stdout, stderr, code = runPK(t, home, "--json", "promote", "jobforge-0001")
+	stdout, stderr, code = runPK(t, home, "--json", "promote", "jobforge-00000001-ticket")
 	if code != 0 || stderr != "" || !strings.Contains(stdout, `"external_id":"JF-123","external_url":null`) {
 		t.Fatalf("json exit %d\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
 	}

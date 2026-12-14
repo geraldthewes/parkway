@@ -12,7 +12,7 @@ import (
 	"github.com/geraldthewes/parkway/internal/pkerr"
 )
 
-var stampPattern = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[+-][0-9]{2}:[0-9]{2}$`)
+var stampPattern = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:Z|\+00:00)$`)
 
 // Read parses a Ticket file. rel is the path relative to PARKWAY_HOME.
 // The frontmatter id and repo must equal that path. A file that cannot be
@@ -126,8 +126,8 @@ func splitTicketPath(rel string) (repo, id string, err error) {
 	if !ok || id == "" {
 		return "", "", errors.New("not a ticket path")
 	}
-	gotRepo, seq, err := ParseID(id)
-	if err != nil || gotRepo != repo || CanonicalID(gotRepo, seq) != id {
+	gotRepo, _, _, err := ParseID(id)
+	if err != nil || gotRepo != repo {
 		return "", "", errors.New("not a ticket path")
 	}
 	return repo, id, nil

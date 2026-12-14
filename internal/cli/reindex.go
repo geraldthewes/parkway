@@ -86,12 +86,6 @@ func reindex(home string) (result reindexResult, err error) {
 	if err != nil {
 		return reindexResult{}, err
 	}
-	warnings, changed := repairCounters(repos, files)
-	if changed {
-		if err = registry.Save(home, repos); err != nil {
-			return reindexResult{}, err
-		}
-	}
 	store, err := index.Open(home)
 	if err != nil {
 		return reindexResult{}, err
@@ -101,26 +95,7 @@ func reindex(home string) (result reindexResult, err error) {
 	if err != nil {
 		return reindexResult{}, err
 	}
-	return reindexResult{tickets: len(files), repos: len(repos), warnings: warnings}, nil
-}
-
-func repairCounters(repos []registry.Repo, files []index.Parsed) (warnings []string, changed bool) {
-	maxSeq := make(map[string]int)
-	for _, file := range files {
-		if file.Seq > maxSeq[file.Ticket.Repo] {
-			maxSeq[file.Ticket.Repo] = file.Seq
-		}
-	}
-	for i := range repos {
-		seq, ok := maxSeq[repos[i].ID]
-		if !ok || seq < repos[i].NextID {
-			continue
-		}
-		repos[i].NextID = seq + 1
-		changed = true
-		warnings = append(warnings, "counter_advanced")
-	}
-	return warnings, changed
+	return reindexResult{tickets: len(files), repos: len(repos)}, nil
 }
 
 func collectTickets(home string, repos []registry.Repo) ([]index.Parsed, error) {
@@ -181,7 +156,7 @@ func collectRepo(home, repo string) ([]index.Parsed, error) {
 	for _, ent := range entries {
 		name := ent.Name()
 		rel := path.Join("issues", repo, name)
-		seq, ok := canonicalTicketName(repo, name)
+		ok := canonicalTicketName(repo, name)
 		info, err := os.Stat(filepath.Join(dir, name))
 		if err != nil {
 			return nil, err
@@ -199,7 +174,6 @@ func collectRepo(home, repo string) ([]index.Parsed, error) {
 		}
 		files = append(files, index.Parsed{
 			Ticket: tkt,
-			Seq:    seq,
 			Size:   info.Size(),
 			Mtime:  info.ModTime().UnixNano(),
 		})
@@ -207,14 +181,11 @@ func collectRepo(home, repo string) ([]index.Parsed, error) {
 	return files, nil
 }
 
-func canonicalTicketName(repo, name string) (int, bool) {
+func canonicalTicketName(repo, name string) bool {
 	id, ok := strings.CutSuffix(name, ".md")
 	if !ok {
-		return 0, false
+		return false
 	}
-	got, seq, err := ticket.ParseID(id)
-	if err != nil || got != repo || ticket.CanonicalID(got, seq) != id {
-		return 0, false
-	}
-	return seq, true
+	got, _, _, err := ticket.ParseID(id)
+	return err == nil && got == repo
 }

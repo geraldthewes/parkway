@@ -11,7 +11,7 @@ A unit of work owned by one **Repo**.
 _Avoid_: issue, task, bug, note, card
 
 **Repo**:
-The short id the user chooses for one git remote. That remote has one **Repo**.
+The short id the user chooses for one git remote. That remote has one **Repo**. The id is one or more ASCII letters.
 _Avoid_: worktree, checkout, project
 
 **Branch**:
@@ -23,8 +23,32 @@ The team-system record a change is expected to have. A **Ticket** may refer to o
 _Avoid_: promotion, issue
 
 **Ticket id**:
-The identity of a **Ticket**, formed from its **Repo** id and a sequence number that is never reused.
-_Avoid_: slug, filename
+The identity of a **Ticket**: its **Repo** id, a **Suffix**, and a **Slug**, joined by hyphens.
+_Avoid_: sequence, counter, filename
+
+**Suffix**:
+The random string minted for a **Ticket** when it is created. It is unique within that **Repo**, so two writers can create **Tickets** without coordinating.
+_Avoid_: sequence, counter, hash
+
+**Slug**:
+The part of a **Ticket id** taken from the **Ticket**'s title at creation. It stays put when the title changes.
+_Avoid_: title, filename
+
+**Ticket file**:
+The Markdown rendering of one **Ticket**, derived from the **Op log**.
+_Avoid_: record, source of truth
+
+**Op**:
+An immutable record that a **Ticket** was created or that some of its fields changed.
+_Avoid_: edit, patch, commit
+
+**Op log**:
+The append-only sequence of **Ops**. It is the record of how **Tickets** change.
+_Avoid_: index, journal
+
+**Actor**:
+The local writer that appends an **Op**.
+_Avoid_: user, agent, owner
 
 **Priority**:
 The optional urgency of a **Ticket**: low, medium, high, or critical.

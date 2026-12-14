@@ -10,10 +10,10 @@ import (
 	"github.com/geraldthewes/parkway/internal/ticket"
 )
 
-const readStamp = "2026-12-10T12:20:00-05:00"
+const readStamp = "2026-12-10T12:20:00Z"
 
 func TestReadRejectsInvalidFiles(t *testing.T) {
-	const rel = "issues/jobforge/jobforge-0001.md"
+	const rel = "issues/jobforge/jobforge-00000001-ticket.md"
 	cases := []struct {
 		name string
 		rel  string
@@ -22,42 +22,47 @@ func TestReadRejectsInvalidFiles(t *testing.T) {
 		{
 			name: "duplicateTags",
 			rel:  rel,
-			data: readYAML("jobforge-0001", "T", "", readStamp, readStamp, "tags:\n  - bug\n  - bug\n"),
+			data: readYAML("jobforge-00000001-ticket", "T", "", readStamp, readStamp, "tags:\n  - bug\n  - bug\n"),
 		},
 		{
 			name: "newlineInBranch",
 			rel:  rel,
-			data: readYAML("jobforge-0001", "T", `"has\nnewline"`, readStamp, readStamp, ""),
+			data: readYAML("jobforge-00000001-ticket", "T", `"has\nnewline"`, readStamp, readStamp, ""),
 		},
 		{
 			name: "invalidCreatedAt",
 			rel:  rel,
-			data: readYAML("jobforge-0001", "T", "", "not-a-stamp", readStamp, ""),
+			data: readYAML("jobforge-00000001-ticket", "T", "", "not-a-stamp", readStamp, ""),
 		},
 		{
 			name: "missingCreatedAt",
 			rel:  rel,
-			data: readYAML("jobforge-0001", "T", "", "", readStamp, ""),
+			data: readYAML("jobforge-00000001-ticket", "T", "", "", readStamp, ""),
 		},
 		{
 			name: "invalidUpdatedAt",
 			rel:  rel,
-			data: readYAML("jobforge-0001", "T", "", readStamp, "not-a-stamp", ""),
+			data: readYAML("jobforge-00000001-ticket", "T", "", readStamp, "not-a-stamp", ""),
 		},
 		{
 			name: "missingUpdatedAt",
 			rel:  rel,
-			data: readYAML("jobforge-0001", "T", "", readStamp, "", ""),
+			data: readYAML("jobforge-00000001-ticket", "T", "", readStamp, "", ""),
 		},
 		{
 			name: "newlineInTitle",
 			rel:  rel,
-			data: readYAML("jobforge-0001", `"has\nnewline"`, "", readStamp, readStamp, ""),
+			data: readYAML("jobforge-00000001-ticket", `"has\nnewline"`, "", readStamp, readStamp, ""),
 		},
 		{
 			name: "nonCanonicalSpelling",
 			rel:  "issues/jobforge/jobforge-1.md",
-			data: readYAML("jobforge-1", "T", "", readStamp, readStamp, ""),
+			data: readYAML("jobforge-00000001-ticket", "T", "", readStamp, readStamp, ""),
+		},
+		{
+			name: "offsetTimestamp",
+			rel:  rel,
+			data: readYAML("jobforge-00000001-ticket", "T", "", "2026-12-10T12:20:00-05:00", readStamp, ""),
 		},
 	}
 	for _, tc := range cases {
@@ -71,9 +76,21 @@ func TestReadRejectsInvalidFiles(t *testing.T) {
 	}
 }
 
+func TestReadAcceptsUTCOffsetZero(t *testing.T) {
+	const rel = "issues/jobforge/jobforge-00000001-ticket.md"
+	const stamp = "2026-12-10T12:20:00+00:00"
+	got, err := ticket.Read(rel, []byte(readYAML("jobforge-00000001-ticket", "T", "", stamp, stamp, "")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.CreatedAt != stamp || got.UpdatedAt != stamp {
+		t.Fatalf("timestamps %q %q", got.CreatedAt, got.UpdatedAt)
+	}
+}
+
 func TestReadAcceptsMinimalTicket(t *testing.T) {
-	const rel = "issues/jobforge/jobforge-0001.md"
-	got, err := ticket.Read(rel, []byte(readYAML("jobforge-0001", "T", "", readStamp, readStamp, "")))
+	const rel = "issues/jobforge/jobforge-00000001-ticket.md"
+	got, err := ticket.Read(rel, []byte(readYAML("jobforge-00000001-ticket", "T", "", readStamp, readStamp, "")))
 	if err != nil {
 		t.Fatal(err)
 	}
