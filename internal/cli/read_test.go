@@ -29,7 +29,7 @@ func TestListWithoutRepoIsUsage(t *testing.T) {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
 			stdout, stderr, code := runPK(t, home, args...)
 			if code != 2 {
-				t.Fatalf("exit = %d, want 2\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
+				t.Errorf("exit = %d, want 2\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
 			}
 			asJSON := false
 			for _, arg := range args {
@@ -39,7 +39,7 @@ func TestListWithoutRepoIsUsage(t *testing.T) {
 			}
 			if asJSON {
 				if stderr != "" {
-					t.Fatalf("stderr = %q, want empty", stderr)
+					t.Errorf("stderr = %q, want empty", stderr)
 				}
 				env := decodeEnv(t, stdout)
 				if env.Error == nil || env.Error.Code != "usage" || !strings.Contains(env.Error.Message, "pk repo list") {
@@ -48,7 +48,7 @@ func TestListWithoutRepoIsUsage(t *testing.T) {
 				return
 			}
 			if stdout != "" {
-				t.Fatalf("stdout = %q, want empty", stdout)
+				t.Errorf("stdout = %q, want empty", stdout)
 			}
 			if !strings.Contains(stderr, "pk repo list") {
 				t.Fatalf("stderr does not mention pk repo list:\n%s", stderr)
@@ -62,21 +62,21 @@ func TestListUnknownRepoIsNotFound(t *testing.T) {
 		home := filepath.Join(t.TempDir(), "parkway")
 		stdout, stderr, code := runPK(t, home, "list", "missing")
 		if code != 1 {
-			t.Fatalf("exit = %d, want 1\nstderr:\n%s", code, stderr)
+			t.Errorf("exit = %d, want 1\nstderr:\n%s", code, stderr)
 		}
 		if stdout != "" {
-			t.Fatalf("stdout = %q, want empty", stdout)
+			t.Errorf("stdout = %q, want empty", stdout)
 		}
 		if !strings.Contains(stderr, "missing") {
-			t.Fatalf("stderr = %q, want it to contain %q", stderr, "missing")
+			t.Errorf("stderr = %q, want it to contain %q", stderr, "missing")
 		}
 		if _, err := os.Stat(home); !os.IsNotExist(err) {
-			t.Fatalf("unknown repo created PARKWAY_HOME: %v", err)
+			t.Errorf("unknown repo created PARKWAY_HOME: %v", err)
 		}
 
 		stdout, stderr, code = runPK(t, home, "--json", "list", "missing")
 		if code != 1 || stderr != "" {
-			t.Fatalf("json exit %d, want 1\nstdout:\n%s\nstderr = %q, want empty", code, stdout, stderr)
+			t.Errorf("json exit %d, want 1\nstdout:\n%s\nstderr = %q, want empty", code, stdout, stderr)
 		}
 		env := decodeEnv(t, stdout)
 		if env.Error == nil || env.Error.Code != "not_found" || !strings.Contains(env.Error.Message, "missing") {
@@ -89,7 +89,7 @@ func TestListUnknownRepoIsNotFound(t *testing.T) {
 		addJobforge(t, home)
 		stdout, stderr, code := runPK(t, home, "--json", "list", "Jobforge")
 		if code != 1 || stderr != "" {
-			t.Fatalf("exit %d, want 1\nstdout:\n%s\nstderr = %q, want empty", code, stdout, stderr)
+			t.Errorf("exit %d, want 1\nstdout:\n%s\nstderr = %q, want empty", code, stdout, stderr)
 		}
 		env := decodeEnv(t, stdout)
 		if env.Error == nil || env.Error.Code != "not_found" || !strings.Contains(env.Error.Message, "Jobforge") {
@@ -110,10 +110,10 @@ func TestShowFindsAnyDigitSpelling(t *testing.T) {
 		t.Run(id, func(t *testing.T) {
 			stdout, stderr, code := runPK(t, home, "show", id)
 			if code != 0 {
-				t.Fatalf("exit = %d, want 0\nstderr:\n%s", code, stderr)
+				t.Errorf("exit = %d, want 0\nstderr:\n%s", code, stderr)
 			}
 			if stderr != "" {
-				t.Fatalf("stderr = %q, want empty", stderr)
+				t.Errorf("stderr = %q, want empty", stderr)
 			}
 			if stdout != want {
 				t.Fatalf("stdout = %q\nwant %q", stdout, want)
@@ -133,7 +133,7 @@ func TestShowJSONMatchesNewTicket(t *testing.T) {
 	}
 	stdout, stderr, code := runPK(t, home, "show", "--json", "jobforge-1")
 	if code != 0 || stderr != "" {
-		t.Fatalf("show: exit %d\n%s\n%s", code, stdout, stderr)
+		t.Errorf("show: exit %d\n%s\n%s", code, stdout, stderr)
 	}
 	assertShowObject(t, stdout, title)
 	if stdout != created {
@@ -158,7 +158,7 @@ func TestShowJSONObject(t *testing.T) {
 	})
 	stdout, stderr, code := runPK(t, home, "--json", "show", "jobforge-0001")
 	if code != 0 || stderr != "" {
-		t.Fatalf("exit %d\n%s\n%s", code, stdout, stderr)
+		t.Errorf("exit %d\n%s\n%s", code, stdout, stderr)
 	}
 	var env struct {
 		OK       bool     `json:"ok"`
@@ -185,20 +185,20 @@ func TestShowJSONObject(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !env.OK || len(env.Warnings) != 0 {
-		t.Fatalf("envelope ok=%v warnings=%#v", env.OK, env.Warnings)
+		t.Errorf("envelope ok=%v warnings=%#v", env.OK, env.Warnings)
 	}
 	got := env.Data.Ticket
 	if got.ID != "jobforge-0001" || got.Repo != "jobforge" || got.Title != "Worker retry storm when queue broker hiccups" || got.Status != "open" {
-		t.Fatalf("ticket = %+v", got)
+		t.Errorf("ticket = %+v", got)
 	}
 	if got.Priority == nil || *got.Priority != "high" || got.Branch != nil || got.ExternalID != nil || got.ExternalURL != nil {
-		t.Fatalf("optional = %+v", got)
+		t.Errorf("optional = %+v", got)
 	}
 	if strings.Join(got.Tags, ",") != "queue,retries" || got.Body != body || got.Path != "issues/jobforge/jobforge-0001.md" {
-		t.Fatalf("ticket = %+v", got)
+		t.Errorf("ticket = %+v", got)
 	}
 	if got.CreatedAt != "2026-12-10T12:20:00-05:00" || got.UpdatedAt != got.CreatedAt {
-		t.Fatalf("timestamps %q %q", got.CreatedAt, got.UpdatedAt)
+		t.Errorf("timestamps %q %q", got.CreatedAt, got.UpdatedAt)
 	}
 	var raw struct {
 		Data struct {
@@ -210,7 +210,7 @@ func TestShowJSONObject(t *testing.T) {
 	}
 	for _, key := range []string{"branch", "external_id", "external_url"} {
 		if string(raw.Data.Ticket[key]) != "null" {
-			t.Fatalf("%s = %s", key, raw.Data.Ticket[key])
+			t.Errorf("%s = %s", key, raw.Data.Ticket[key])
 		}
 	}
 	if string(raw.Data.Ticket["tags"]) != `["queue","retries"]` {
@@ -227,7 +227,7 @@ func TestShowReturnsDirectBodyEdit(t *testing.T) {
 	}
 	path := filepath.Join(home, "issues", "jobforge", "jobforge-0001.md")
 	if _, stderr, code := runPK(t, home, "show", "jobforge-0001"); code != 0 {
-		t.Fatalf("first show: exit %d\n%s", code, stderr)
+		t.Errorf("first show: exit %d\n%s", code, stderr)
 	}
 	original := string(mustRead(t, path))
 	const edited = "edited body\n"
@@ -240,14 +240,14 @@ func TestShowReturnsDirectBodyEdit(t *testing.T) {
 	}
 	stdout, stderr, code := runPK(t, home, "show", "jobforge-1")
 	if code != 0 || stderr != "" {
-		t.Fatalf("show: exit %d\n%s", code, stderr)
+		t.Errorf("show: exit %d\n%s", code, stderr)
 	}
 	if stdout != updated {
-		t.Fatalf("stdout = %q\nwant %q", stdout, updated)
+		t.Errorf("stdout = %q\nwant %q", stdout, updated)
 	}
 	stdout, stderr, code = runPK(t, home, "--json", "show", "jobforge-0001")
 	if code != 0 || stderr != "" {
-		t.Fatalf("json show: exit %d\n%s\n%s", code, stdout, stderr)
+		t.Errorf("json show: exit %d\n%s\n%s", code, stdout, stderr)
 	}
 	var env struct {
 		Data struct {
@@ -291,7 +291,7 @@ func TestShowCanonicalAndHyphenatedRepo(t *testing.T) {
 		t.Run(tc.id, func(t *testing.T) {
 			stdout, stderr, code := runPK(t, home, "show", tc.id)
 			if code != 0 || stderr != "" {
-				t.Fatalf("exit %d\n%s", code, stderr)
+				t.Errorf("exit %d\n%s", code, stderr)
 			}
 			if stdout != string(mustRead(t, tc.path)) {
 				t.Fatalf("stdout = %q", stdout)
@@ -300,7 +300,7 @@ func TestShowCanonicalAndHyphenatedRepo(t *testing.T) {
 	}
 	stdout, stderr, code := runPK(t, home, "--json", "show", "jobforge-10000")
 	if code != 0 || stderr != "" {
-		t.Fatalf("json exit %d\n%s\n%s", code, stdout, stderr)
+		t.Errorf("json exit %d\n%s\n%s", code, stdout, stderr)
 	}
 	var env struct {
 		Data struct {
@@ -322,11 +322,11 @@ func TestShowUnknownTicketIsNotFound(t *testing.T) {
 	addJobforge(t, home)
 	stdout, stderr, code := runPK(t, home, "show", "jobforge-1")
 	if code != 1 || stdout != "" || !strings.Contains(stderr, "jobforge-0001") {
-		t.Fatalf("exit %d\nstdout %q\nstderr %s", code, stdout, stderr)
+		t.Errorf("exit %d\nstdout %q\nstderr %s", code, stdout, stderr)
 	}
 	stdout, stderr, code = runPK(t, home, "--json", "show", "Jobforge-0001")
 	if code != 1 || stderr != "" {
-		t.Fatalf("json exit %d\n%s\n%s", code, stdout, stderr)
+		t.Errorf("json exit %d\n%s\n%s", code, stdout, stderr)
 	}
 	env := decodeEnv(t, stdout)
 	if env.Error == nil || env.Error.Code != "not_found" || !strings.Contains(env.Error.Message, "Jobforge-0001") {
@@ -338,18 +338,18 @@ func TestShowInvalidIDIsInvalid(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "parkway")
 	stdout, stderr, code := runPK(t, home, "show")
 	if code != 2 || stdout != "" || !strings.Contains(stderr, "ticket id is required") {
-		t.Fatalf("exit %d\nstdout %q\nstderr %s", code, stdout, stderr)
+		t.Errorf("exit %d\nstdout %q\nstderr %s", code, stdout, stderr)
 	}
 	if _, err := os.Stat(home); !os.IsNotExist(err) {
-		t.Fatalf("usage created PARKWAY_HOME: %v", err)
+		t.Errorf("usage created PARKWAY_HOME: %v", err)
 	}
 	stdout, stderr, code = runPK(t, home, "--json", "show", "nope")
 	if code != 1 || stderr != "" {
-		t.Fatalf("exit %d\n%s\n%s", code, stdout, stderr)
+		t.Errorf("exit %d\n%s\n%s", code, stdout, stderr)
 	}
 	env := decodeEnv(t, stdout)
 	if env.Error == nil || env.Error.Code != "invalid" || !strings.Contains(env.Error.Message, "nope") {
-		t.Fatalf("error = %+v", env.Error)
+		t.Errorf("error = %+v", env.Error)
 	}
 	if _, err := os.Stat(home); !os.IsNotExist(err) {
 		t.Fatalf("invalid id created PARKWAY_HOME: %v", err)
@@ -376,15 +376,15 @@ updated_at: 2026-12-10T12:20:00-05:00
 	})
 	stdout, stderr, code := runPK(t, home, "show", "jobforge-0001")
 	if code != 1 || stdout != "" || !strings.Contains(stderr, "issues/jobforge/jobforge-0001.md") {
-		t.Fatalf("exit %d\nstdout %q\nstderr %s", code, stdout, stderr)
+		t.Errorf("exit %d\nstdout %q\nstderr %s", code, stdout, stderr)
 	}
 	stdout, stderr, code = runPK(t, home, "--json", "show", "jobforge-1")
 	if code != 1 || stderr != "" {
-		t.Fatalf("json exit %d\n%s\n%s", code, stdout, stderr)
+		t.Errorf("json exit %d\n%s\n%s", code, stdout, stderr)
 	}
 	env := decodeEnv(t, stdout)
 	if env.Error == nil || env.Error.Code != "parse" || !strings.Contains(env.Error.Message, "issues/jobforge/jobforge-0001.md") {
-		t.Fatalf("error = %+v", env.Error)
+		t.Errorf("error = %+v", env.Error)
 	}
 	stdout, stderr, code = runPK(t, home, "show", "jobforge-0002")
 	if code != 0 || stderr != "" || !strings.Contains(stdout, "Still readable") {
@@ -411,7 +411,7 @@ func TestTicketFileThatBreaksTheSpecIsParse(t *testing.T) {
 			plant(t, home, "issues/jobforge/jobforge-0001.md", tc.body)
 			stdout, stderr, code := runPK(t, home, "--json", "show", "jobforge-0001")
 			if code != 1 || stderr != "" {
-				t.Fatalf("exit %d\n%s\n%s", code, stdout, stderr)
+				t.Errorf("exit %d\n%s\n%s", code, stdout, stderr)
 			}
 			env := decodeEnv(t, stdout)
 			if env.Error == nil || env.Error.Code != "parse" || !strings.Contains(env.Error.Message, "issues/jobforge/jobforge-0001.md") {
@@ -430,7 +430,7 @@ func TestListDefaultLine(t *testing.T) {
 	})
 	stdout, stderr, code := runPK(t, home, "list", "jobforge")
 	if code != 0 || stderr != "" {
-		t.Fatalf("exit %d\n%s", code, stderr)
+		t.Errorf("exit %d\n%s", code, stderr)
 	}
 	const want = "jobforge-0001\topen\thigh\tWorker retry storm when queue broker hiccups\n"
 	if stdout != want {
@@ -458,7 +458,7 @@ func TestListOrdersByRecencyThenSequence(t *testing.T) {
 	}
 	stdout, stderr, code := runPK(t, home, "list", "jobforge")
 	if code != 0 || stderr != "" {
-		t.Fatalf("exit %d\n%s", code, stderr)
+		t.Errorf("exit %d\n%s", code, stderr)
 	}
 	const want = "jobforge-0006\topen\t-\tUpdatedWins\n" +
 		"jobforge-0001\tin-progress\t-\tMtimeWins\n" +
@@ -471,7 +471,7 @@ func TestListOrdersByRecencyThenSequence(t *testing.T) {
 
 	stdout, stderr, code = runPK(t, home, "list", "jobforge", "--status", "completed")
 	if code != 0 || stderr != "" {
-		t.Fatalf("completed exit %d\n%s", code, stderr)
+		t.Errorf("completed exit %d\n%s", code, stderr)
 	}
 	const completed = "jobforge-0003\tcompleted\t-\tHidden\n"
 	if stdout != completed {
@@ -481,7 +481,7 @@ func TestListOrdersByRecencyThenSequence(t *testing.T) {
 	stdout, stderr, code = runPK(t, home, "list", "jobforge", "--status", "completed", "--status", "closed")
 	const both = "jobforge-0003\tcompleted\t-\tHidden\njobforge-0004\tclosed\t-\tClosed\n"
 	if code != 0 || stderr != "" {
-		t.Fatalf("replaced exit %d\n%s", code, stderr)
+		t.Errorf("replaced exit %d\n%s", code, stderr)
 	}
 	if stdout != both {
 		t.Errorf("replaced stdout = %q\nwant %q", stdout, both)
@@ -490,7 +490,7 @@ func TestListOrdersByRecencyThenSequence(t *testing.T) {
 	stdout, stderr, code = runPK(t, home, "list", "jobforge", "--status", "open")
 	const opens = "jobforge-0006\topen\t-\tUpdatedWins\njobforge-0002\topen\t-\tNewest\njobforge-9999\topen\t-\tOlder\njobforge-10000\topen\t-\tOldestSeq\n"
 	if code != 0 || stderr != "" {
-		t.Fatalf("open exit %d\n%s", code, stderr)
+		t.Errorf("open exit %d\n%s", code, stderr)
 	}
 	if stdout != opens {
 		t.Errorf("open stdout = %q\nwant %q", stdout, opens)
@@ -520,20 +520,20 @@ func TestListFiltersTagsAndPriority(t *testing.T) {
 	stdout, stderr, code := runPK(t, home, "list", "jobforge", "--tag", "a", "--tag", "b")
 	const both = "jobforge-0001\topen\thigh\tBoth\njobforge-0003\topen\t-\tNoPri\n"
 	if code != 0 || stderr != "" || stdout != both {
-		t.Fatalf("tags stdout = %q exit %d\n%s", stdout, code, stderr)
+		t.Errorf("tags stdout = %q exit %d\n%s", stdout, code, stderr)
 	}
 	stdout, stderr, code = runPK(t, home, "list", "jobforge", "--priority", "high")
 	const highs = "jobforge-0001\topen\thigh\tBoth\njobforge-0002\topen\thigh\tOnlyA\njobforge-0005\topen\thigh\tCase\n"
 	if code != 0 || stderr != "" || stdout != highs {
-		t.Fatalf("priority stdout = %q exit %d\n%s", stdout, code, stderr)
+		t.Errorf("priority stdout = %q exit %d\n%s", stdout, code, stderr)
 	}
 	stdout, stderr, code = runPK(t, home, "list", "jobforge", "--tag=a", "--tag=b", "--priority=high")
 	if code != 0 || stderr != "" || stdout != "jobforge-0001\topen\thigh\tBoth\n" {
-		t.Fatalf("both filters stdout = %q exit %d\n%s", stdout, code, stderr)
+		t.Errorf("both filters stdout = %q exit %d\n%s", stdout, code, stderr)
 	}
 	stdout, stderr, code = runPK(t, home, "list", "jobforge", "--status=completed", "--tag=a")
 	if code != 0 || stderr != "" || stdout != "jobforge-0004\tcompleted\thigh\tDone\n" {
-		t.Fatalf("completed tag stdout = %q exit %d\n%s", stdout, code, stderr)
+		t.Errorf("completed tag stdout = %q exit %d\n%s", stdout, code, stderr)
 	}
 	stdout, stderr, code = runPK(t, home, "list", "jobforge", "--priority", "low", "--priority", "high")
 	const either = "jobforge-0001\topen\thigh\tBoth\n" +
@@ -541,7 +541,7 @@ func TestListFiltersTagsAndPriority(t *testing.T) {
 		"jobforge-0005\topen\thigh\tCase\n" +
 		"jobforge-0006\topen\tlow\tLow\n"
 	if code != 0 || stderr != "" || stdout != either {
-		t.Fatalf("priority or stdout = %q exit %d\n%s", stdout, code, stderr)
+		t.Errorf("priority or stdout = %q exit %d\n%s", stdout, code, stderr)
 	}
 	stdout, stderr, code = runPK(t, home, "list", "jobforge", "--priority", "low")
 	if code != 0 || stderr != "" || stdout != "jobforge-0006\topen\tlow\tLow\n" {
@@ -564,7 +564,7 @@ func TestListRejectsBadFilters(t *testing.T) {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
 			stdout, stderr, code := runPK(t, home, args...)
 			if code != 1 || stderr != "" {
-				t.Fatalf("exit %d\n%s\n%s", code, stdout, stderr)
+				t.Errorf("exit %d\n%s\n%s", code, stdout, stderr)
 			}
 			env := decodeEnv(t, stdout)
 			if env.Error == nil || env.Error.Code != "invalid" {
@@ -579,11 +579,11 @@ func TestListFlagValueIsNotJSON(t *testing.T) {
 	addJobforge(t, home)
 	stdout, stderr, code := runPK(t, home, "list", "jobforge", "--status", "--json")
 	if code != 1 || stdout != "" || !strings.Contains(stderr, "invalid") {
-		t.Fatalf("exit %d\nstdout %q\nstderr %s", code, stdout, stderr)
+		t.Errorf("exit %d\nstdout %q\nstderr %s", code, stdout, stderr)
 	}
 	stdout, stderr, code = runPK(t, home, "list", "jobforge", "--tag", "--json")
 	if code != 0 || stderr != "" || stdout != "" {
-		t.Fatalf("tag --json exit %d\nstdout %q\nstderr %s", code, stdout, stderr)
+		t.Errorf("tag --json exit %d\nstdout %q\nstderr %s", code, stdout, stderr)
 	}
 	if strings.HasPrefix(stdout, "{") {
 		t.Fatalf("stdout = %s", stdout)
@@ -600,7 +600,7 @@ func TestListJSONOmitsBody(t *testing.T) {
 	})
 	stdout, stderr, code := runPK(t, home, "list", "jobforge", "--json", "--status=open")
 	if code != 0 || stderr != "" {
-		t.Fatalf("exit %d\n%s\n%s", code, stdout, stderr)
+		t.Errorf("exit %d\n%s\n%s", code, stdout, stderr)
 	}
 	var env struct {
 		OK       bool     `json:"ok"`
@@ -627,10 +627,10 @@ func TestListJSONOmitsBody(t *testing.T) {
 	}
 	got := env.Data.Tickets[0]
 	if got.ID != "jobforge-0001" || got.Repo != "jobforge" || got.Title != "Worker retry storm when queue broker hiccups" || got.Status != "open" {
-		t.Fatalf("ticket = %+v", got)
+		t.Errorf("ticket = %+v", got)
 	}
 	if got.Priority == nil || *got.Priority != "high" || strings.Join(got.Tags, ",") != "queue" || got.Branch != nil || got.ExternalID != nil || got.UpdatedAt != stamp {
-		t.Fatalf("ticket = %+v", got)
+		t.Errorf("ticket = %+v", got)
 	}
 	var raw struct {
 		Data struct {
@@ -642,11 +642,11 @@ func TestListJSONOmitsBody(t *testing.T) {
 	}
 	for _, key := range []string{"body", "path", "created_at", "external_url"} {
 		if _, ok := raw.Data.Tickets[0][key]; ok {
-			t.Fatalf("list object includes %s: %s", key, stdout)
+			t.Errorf("list object includes %s: %s", key, stdout)
 		}
 	}
 	if string(raw.Data.Tickets[0]["branch"]) != "null" || string(raw.Data.Tickets[0]["external_id"]) != "null" {
-		t.Fatalf("nulls = %s", stdout)
+		t.Errorf("nulls = %s", stdout)
 	}
 	if string(raw.Data.Tickets[0]["tags"]) != `["queue"]` {
 		t.Fatalf("tags = %s", raw.Data.Tickets[0]["tags"])
@@ -658,11 +658,11 @@ func TestListEmptyRepoPrintsNothing(t *testing.T) {
 	addJobforge(t, home)
 	stdout, stderr, code := runPK(t, home, "list", "jobforge")
 	if code != 0 || stderr != "" || stdout != "" {
-		t.Fatalf("exit %d stdout %q\n%s", code, stdout, stderr)
+		t.Errorf("exit %d stdout %q\n%s", code, stdout, stderr)
 	}
 	stdout, stderr, code = runPK(t, home, "--json", "list", "jobforge")
 	if code != 0 || stderr != "" {
-		t.Fatalf("json exit %d\n%s\n%s", code, stdout, stderr)
+		t.Errorf("json exit %d\n%s\n%s", code, stdout, stderr)
 	}
 	var env struct {
 		OK   bool `json:"ok"`
@@ -693,18 +693,18 @@ func TestListDropsMissingFileAndSeesTitleEdit(t *testing.T) {
 	stdout, stderr, code := runPK(t, home, "list", "jobforge")
 	const both = "jobforge-0001\topen\t-\tFirst\njobforge-0002\topen\t-\tSecond\n"
 	if code != 0 || stderr != "" || stdout != both {
-		t.Fatalf("stdout = %q exit %d\n%s", stdout, code, stderr)
+		t.Errorf("stdout = %q exit %d\n%s", stdout, code, stderr)
 	}
 	if err := os.Remove(second); err != nil {
 		t.Fatal(err)
 	}
 	stdout, stderr, code = runPK(t, home, "list", "jobforge")
 	if code != 0 || stderr != "" || stdout != "jobforge-0001\topen\t-\tFirst\n" {
-		t.Fatalf("after delete stdout = %q exit %d\n%s", stdout, code, stderr)
+		t.Errorf("after delete stdout = %q exit %d\n%s", stdout, code, stderr)
 	}
 	stdout, stderr, code = runPK(t, home, "show", "jobforge-0002")
 	if code != 1 || stdout != "" {
-		t.Fatalf("show deleted exit %d stdout %q\n%s", code, stdout, stderr)
+		t.Errorf("show deleted exit %d stdout %q\n%s", code, stdout, stderr)
 	}
 	path := filepath.Join(home, "issues", "jobforge", "jobforge-0001.md")
 	text := string(mustRead(t, path))
@@ -717,7 +717,7 @@ func TestListDropsMissingFileAndSeesTitleEdit(t *testing.T) {
 	}
 	stdout, stderr, code = runPK(t, home, "list", "jobforge")
 	if code != 0 || stderr != "" || stdout != "jobforge-0001\topen\t-\tRenamed\n" {
-		t.Fatalf("renamed stdout = %q exit %d\n%s", stdout, code, stderr)
+		t.Errorf("renamed stdout = %q exit %d\n%s", stdout, code, stderr)
 	}
 	sameSize := strings.Replace(edited, "title: Renamed\n", "title: Retitle\n", 1)
 	if len(sameSize) != len(edited) {
@@ -762,14 +762,14 @@ func TestListDoesNotSkipUnreadableTicket(t *testing.T) {
 	plant(t, home, "issues/jobforge/jobforge-0002.md", "---\nid: jobforge-2\nrepo: jobforge\ntitle: Bad\nstatus: open\ncreated_at: "+stamp+"\nupdated_at: "+stamp+"\n---\n\n")
 	stdout, stderr, code := runPK(t, home, "list", "jobforge")
 	if code != 1 || stdout != "" || !strings.Contains(stderr, "issues/jobforge/jobforge-0002.md") {
-		t.Fatalf("exit %d\nstdout %q\nstderr %s", code, stdout, stderr)
+		t.Errorf("exit %d\nstdout %q\nstderr %s", code, stdout, stderr)
 	}
 	if strings.Contains(stdout, "Keep") {
-		t.Fatalf("skipped the bad file and listed Keep: %q", stdout)
+		t.Errorf("skipped the bad file and listed Keep: %q", stdout)
 	}
 	stdout, stderr, code = runPK(t, home, "--json", "list", "jobforge")
 	if code != 1 || stderr != "" {
-		t.Fatalf("json exit %d\n%s\n%s", code, stdout, stderr)
+		t.Errorf("json exit %d\n%s\n%s", code, stdout, stderr)
 	}
 	env := decodeEnv(t, stdout)
 	if env.Error == nil || env.Error.Code != "parse" || !strings.Contains(env.Error.Message, "issues/jobforge/jobforge-0002.md") {
@@ -850,7 +850,7 @@ func TestRepoListJSON(t *testing.T) {
 	})
 	stdout, stderr, code := runPK(t, home, "--json", "repo", "list")
 	if code != 0 || stderr != "" {
-		t.Fatalf("exit %d\n%s\n%s", code, stdout, stderr)
+		t.Errorf("exit %d\n%s\n%s", code, stdout, stderr)
 	}
 	var env struct {
 		OK       bool     `json:"ok"`
@@ -872,7 +872,7 @@ func TestRepoListJSON(t *testing.T) {
 	}
 	got := env.Data.Repos[0]
 	if got.ID != "jobforge" || got.GitURL != jobforgeURL || got.Open != 1 || got.InProgress != 1 {
-		t.Fatalf("repo = %+v", got)
+		t.Errorf("repo = %+v", got)
 	}
 	var top map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(stdout), &top); err != nil {
@@ -887,17 +887,17 @@ func TestRepoListZeroRepos(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "parkway")
 	stdout, stderr, code := runPK(t, home, "repo", "list")
 	if code != 0 || stderr != "" || stdout != "" {
-		t.Fatalf("exit %d stdout %q\n%s", code, stdout, stderr)
+		t.Errorf("exit %d stdout %q\n%s", code, stdout, stderr)
 	}
 	if _, err := os.Stat(home); !os.IsNotExist(err) {
-		t.Fatalf("empty list created PARKWAY_HOME: %v", err)
+		t.Errorf("empty list created PARKWAY_HOME: %v", err)
 	}
 	stdout, stderr, code = runPK(t, home, "--json", "repo", "list")
 	if code != 0 || stderr != "" {
-		t.Fatalf("json exit %d\n%s\n%s", code, stdout, stderr)
+		t.Errorf("json exit %d\n%s\n%s", code, stdout, stderr)
 	}
 	if _, err := os.Stat(home); !os.IsNotExist(err) {
-		t.Fatalf("json list created PARKWAY_HOME: %v", err)
+		t.Errorf("json list created PARKWAY_HOME: %v", err)
 	}
 	var env struct {
 		OK   bool `json:"ok"`
@@ -923,7 +923,7 @@ func TestRepoListIncludesDirectEdit(t *testing.T) {
 	stdout, stderr, code := runPK(t, home, "repo", "list")
 	const openLine = "jobforge\tgit@github.com:org/jobforge.git\topen=1\tin_progress=0\n"
 	if code != 0 || stderr != "" || stdout != openLine {
-		t.Fatalf("before stdout = %q exit %d\n%s", stdout, code, stderr)
+		t.Errorf("before stdout = %q exit %d\n%s", stdout, code, stderr)
 	}
 	path := filepath.Join(home, "issues", "jobforge", "jobforge-0001.md")
 	text := string(mustRead(t, path))
@@ -948,11 +948,11 @@ func TestRepoListDoesNotSkipUnreadableTicket(t *testing.T) {
 	plant(t, home, "issues/stray/stray-0001.md", "not a ticket\n")
 	stdout, stderr, code := runPK(t, home, "repo", "list")
 	if code != 1 || stdout != "" || !strings.Contains(stderr, "issues/jobforge/jobforge-0001.md") {
-		t.Fatalf("exit %d\nstdout %q\nstderr %s", code, stdout, stderr)
+		t.Errorf("exit %d\nstdout %q\nstderr %s", code, stdout, stderr)
 	}
 	stdout, stderr, code = runPK(t, home, "--json", "repo", "list")
 	if code != 1 || stderr != "" {
-		t.Fatalf("json exit %d\n%s\n%s", code, stdout, stderr)
+		t.Errorf("json exit %d\n%s\n%s", code, stdout, stderr)
 	}
 	env := decodeEnv(t, stdout)
 	if env.Error == nil || env.Error.Code != "parse" || !strings.Contains(env.Error.Message, "issues/jobforge/jobforge-0001.md") {
@@ -1031,7 +1031,7 @@ func TestReadDoesNotTakeAdvisoryLock(t *testing.T) {
 	}
 	for _, r := range got {
 		if r.code != 0 || r.stderr != "" || r.stdout == "" {
-			t.Fatalf("%v exit %d\nstdout %q\nstderr %s", r.args, r.code, r.stdout, r.stderr)
+			t.Errorf("%v exit %d\nstdout %q\nstderr %s", r.args, r.code, r.stdout, r.stderr)
 		}
 	}
 }
@@ -1045,7 +1045,7 @@ func TestIndexSchemaMatchesSpec(t *testing.T) {
 	}
 	indexPath := filepath.Join(home, "index.sqlite")
 	if _, err := os.Stat(indexPath); !os.IsNotExist(err) {
-		t.Fatalf("pk new wrote index.sqlite: %v", err)
+		t.Errorf("pk new wrote index.sqlite: %v", err)
 	}
 	if _, stderr, code := runPK(t, home, "show", "jobforge-0001"); code != 0 {
 		t.Fatalf("show: %d\n%s", code, stderr)
@@ -1100,7 +1100,7 @@ func TestIndexSchemaMatchesSpec(t *testing.T) {
 	}
 	for i := range want {
 		if got[i] != want[i] {
-			t.Fatalf("column %d = %+v, want %+v", i, got[i], want[i])
+			t.Errorf("column %d = %+v, want %+v", i, got[i], want[i])
 		}
 	}
 	ticketPath := filepath.Join(home, "issues", "jobforge", "jobforge-0001.md")
@@ -1121,7 +1121,7 @@ func TestIndexSchemaMatchesSpec(t *testing.T) {
 		t.Fatal(err)
 	}
 	if id != "jobforge-0001" || seq != 1 || title != "Retry storm" || status != "open" || priority.Valid || tags != "[]" || body != builtinBody {
-		t.Fatalf("row id=%s seq=%d title=%s status=%s priority=%+v tags=%s body=%q", id, seq, title, status, priority, tags, body)
+		t.Errorf("row id=%s seq=%d title=%s status=%s priority=%+v tags=%s body=%q", id, seq, title, status, priority, tags, body)
 	}
 	if size != info.Size() || mtime != info.ModTime().UnixNano() {
 		t.Fatalf("file stat size=%d mtime=%d, index size=%d mtime=%d", info.Size(), info.ModTime().UnixNano(), size, mtime)
