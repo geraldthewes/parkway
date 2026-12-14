@@ -27,3 +27,5 @@ CGO_ENABLED=0 go build -o pk ./cmd/pk
 - `search`
 - `promote`
 - `reindex`
+
+`pk new --json` and `pk show --json` put the show object on `data.ticket`. `pk update --json` puts that same show object on `data`. The envelopes are in [docs/spec.md](docs/spec.md).
