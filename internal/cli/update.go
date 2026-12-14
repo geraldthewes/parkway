@@ -24,8 +24,11 @@ func runUpdate(args []string, env []string, stdout, stderr io.Writer, asJSON boo
 	if err != nil {
 		return fail(stdout, stderr, asJSON, err)
 	}
+	if err := syncTicket(home, tkt.Repo, tkt.ID); err != nil {
+		return fail(stdout, stderr, asJSON, err)
+	}
 	if asJSON {
-		return writeOK(stdout, stderr, nil, ticketData{Ticket: showJSON(tkt)})
+		return writeOK(stdout, stderr, nil, showJSON(tkt))
 	}
 	fmt.Fprintf(stdout, "%s\n", tkt.ID)
 	return 0

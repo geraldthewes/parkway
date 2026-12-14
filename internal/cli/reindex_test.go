@@ -218,6 +218,9 @@ func TestReindexIndexFailureDoesNotReuseHandWrittenID(t *testing.T) {
 	if got := nextID(t, home, "jobforge"); got != 51 {
 		t.Fatalf("next_id = %d, want 51", got)
 	}
+	if err := os.RemoveAll(filepath.Join(home, "index.sqlite")); err != nil {
+		t.Fatal(err)
+	}
 
 	stdout, stderr, code = runPK(t, home, "new", "jobforge", "After index failure")
 	if code != 0 || stderr != "" || stdout != "jobforge-0051\n" {
