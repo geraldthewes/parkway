@@ -25,4 +25,4 @@ Readers do not take the lock. A trailing partial log line with no newline is ign
 
 ## Consequences
 
-This decision is recorded here. The log itself is the next change. Until that change, the Ticket file remains the record, and a direct edit is still visible to `pk show` and `pk search`. After the log lands, acceptance test 17 is replaced: a direct edit does not change the Ticket.
+The log is the record. A direct edit does not change the Ticket. `pk show` and `pk reindex` overwrite it. Acceptance test 17 matches that.

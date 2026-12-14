@@ -291,24 +291,19 @@ func TestUpdateAppendsBody(t *testing.T) {
 func TestUpdatePreservesBodyBytes(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "parkway")
 	addJobforge(t, home)
-	const suffix = "## No blank\ntrailing  \n"
-	raw := "---\nid: jobforge-00000001-ticket\nrepo: jobforge\ntitle: Retry storm\nstatus: open\ncreated_at: " + stamp + "\nupdated_at: " + stamp + "\n---\n" + suffix
-	plant(t, home, "issues/jobforge/jobforge-00000001-ticket.md", raw)
+	const body = "## No blank\ntrailing  \n"
+	writeTicket(t, home, ticketDoc{
+		ID: "jobforge-00000001-ticket", Repo: "jobforge", Title: "Retry storm", Status: "open",
+		CreatedAt: stamp, UpdatedAt: stamp, Body: body,
+	})
 
 	stdout, stderr, code := runPK(t, home, "update", "jobforge-00000001-ticket", "--status", "closed")
 	if code != 0 || stderr != "" || stdout != "jobforge-00000001-ticket\n" {
 		t.Fatalf("stdout %q exit %d\n%s", stdout, code, stderr)
 	}
-	got := string(mustRead(t, filepath.Join(home, "issues", "jobforge", "jobforge-00000001-ticket.md")))
-	_, after, ok := strings.Cut(got, "\n---\n")
-	if !ok || after != suffix {
-		t.Fatalf("body suffix = %q", after)
-	}
-	if !strings.Contains(got, "status: closed\n") || !strings.Contains(got, "created_at: "+stamp) && !strings.Contains(got, `created_at: "`+stamp+`"`) {
-		t.Fatalf("frontmatter:\n%s", got)
-	}
-	if strings.Contains(got, "updated_at: "+stamp) || strings.Contains(got, `updated_at: "`+stamp+`"`) {
-		t.Fatalf("updated_at stayed %s\n%s", stamp, got)
+	got := showTicket(t, home, "jobforge-00000001-ticket")
+	if got.Body != body || got.Status != "closed" || got.CreatedAt != stamp || got.UpdatedAt == stamp {
+		t.Fatalf("ticket = %+v", got)
 	}
 }
 
@@ -629,11 +624,11 @@ func TestUpdateReadsTheFileNotTheIndex(t *testing.T) {
 		t.Fatalf("stdout %q exit %d\n%s", stdout, code, stderr)
 	}
 	title, status := indexedTitleStatus(t, home, "jobforge-00000001-ticket")
-	if title != "Hand title" || status != "in-progress" {
+	if title != "Old title" || status != "in-progress" {
 		t.Fatalf("index title %q status %q", title, status)
 	}
 	got := showTicket(t, home, "jobforge-00000001-ticket")
-	if got.Title != "Hand title" || got.Status != "in-progress" || got.Body != "hand body\n" {
+	if got.Title != "Old title" || got.Status != "in-progress" || got.Body != "old body\n" {
 		t.Fatalf("ticket = %+v", got)
 	}
 	if got.Priority == nil || *got.Priority != "high" || strings.Join(got.Tags, ",") != "queue" || got.Branch == nil || *got.Branch != "feat/retry" {
@@ -743,7 +738,7 @@ func TestUpdateRejectsInvalidFields(t *testing.T) {
 		}
 	})
 
-	t.Run("parse", func(t *testing.T) {
+	t.Run("unlogged file", func(t *testing.T) {
 		home := filepath.Join(t.TempDir(), "parkway")
 		addJobforge(t, home)
 		const raw = "---\nid: jobforge-1\nrepo: jobforge\ntitle: T\nstatus: open\ncreated_at: " + stamp + "\nupdated_at: " + stamp + "\n---\n\nbody\n"
@@ -753,11 +748,14 @@ func TestUpdateRejectsInvalidFields(t *testing.T) {
 			t.Fatalf("exit %d\n%s\n%s", code, stdout, stderr)
 		}
 		env := decodeEnv(t, stdout)
-		if env.Error == nil || env.Error.Code != "parse" || !strings.Contains(env.Error.Message, "issues/jobforge/jobforge-00000001-ticket.md") {
+		if env.Error == nil || env.Error.Code != "not_found" || !strings.Contains(env.Error.Message, "jobforge-00000001-ticket") {
 			t.Fatalf("error = %+v", env.Error)
 		}
 		if string(mustRead(t, filepath.Join(home, "issues", "jobforge", "jobforge-00000001-ticket.md"))) != raw {
-			t.Fatal("parse error rewrote the file")
+			t.Fatal("update rewrote the unlogged file")
+		}
+		if _, err := os.Stat(filepath.Join(home, "ops.jsonl")); !os.IsNotExist(err) {
+			t.Fatalf("update appended an op: %v", err)
 		}
 	})
 }

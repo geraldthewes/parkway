@@ -14,7 +14,7 @@ CGO_ENABLED=0 go build -o pk ./cmd/pk
 
 ## PARKWAY_HOME
 
-`PARKWAY_HOME` is the store. It defaults to `~/.parkway` and is created on the first write.
+`PARKWAY_HOME` is the store. It defaults to `~/.parkway` and is created on the first write. `ops.jsonl` is the **Ticket** record. The Markdown files under `issues/` and `index.sqlite` are projections of that log. `repos.toml` is the **Repo** record.
 
 ## Commands
 

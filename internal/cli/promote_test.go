@@ -235,7 +235,7 @@ func TestPromotePrintsHandEditedBody(t *testing.T) {
 		"external_id: ~\n" +
 		"external_url: ~\n" +
 		"\n" +
-		"omega word\n"
+		"alpha word\n"
 	if code != 0 || stderr != "" || stdout != want {
 		t.Errorf("exit %d\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
 	}
@@ -319,12 +319,11 @@ func TestPromoteUnknownIDIsNotFound(t *testing.T) {
 		t.Fatal(err)
 	}
 	stdout, stderr, code = runPK(t, home, "--json", "promote", "jobforge-00000001-ticket")
-	if code != 1 || stderr != "" {
+	if code != 0 || stderr != "" || !strings.Contains(stdout, `"id":"jobforge-00000001-ticket"`) {
 		t.Errorf("deleted exit %d\n%s\n%s", code, stdout, stderr)
 	}
-	env = decodeEnv(t, stdout)
-	if env.Error == nil || env.Error.Code != "not_found" || !strings.Contains(env.Error.Message, "jobforge-00000001-ticket") {
-		t.Fatalf("deleted error = %+v", env.Error)
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatal("promote recreated the deleted ticket file")
 	}
 }
 

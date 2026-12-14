@@ -115,7 +115,7 @@ A duplicate `id` inside `repos.toml` is a `parse` error.
 
 A **Ticket id** is `{repo}-{suffix}-{slug}`. The first hyphen is the **Repo** boundary, because a **Repo** id contains no hyphen. `jobforge-k7m2qx4p-retry-storm` is **Repo** `jobforge`, **Suffix** `k7m2qx4p`, **Slug** `retry-storm`.
 
-The **Suffix** is 8 characters from Crockford base32 (`0-9` and `a-z` without `i`, `l`, `o`, `u`), drawn from `crypto/rand`. If that file already exists, mint another suffix. Eight failures is an error.
+The **Suffix** is 8 characters from Crockford base32 (`0-9` and `a-z` without `i`, `l`, `o`, `u`), drawn from `crypto/rand`. If that id is already in the op log, or that file already exists, mint another suffix. Eight failures is an error.
 
 The **Slug** is taken from the title at creation: NFKD, drop combining marks, drop apostrophes, lowercase, turn other non-alphanumeric runs into one hyphen, trim hyphens, and cut to 48 characters on a hyphen when the cut lands inside a word. An empty slug is `ticket`. `pk update --title` does not change the id or the file name.
 
@@ -125,15 +125,16 @@ The file path is `issues/<repo>/<id>.md`.
 
 Allocation, under the lock:
 
-1. Mint a suffix whose file does not exist.
-2. Write the **Ticket** file.
-3. Update the index.
+1. Mint a suffix whose id is not already in the op log and whose file does not exist.
+2. Append the create op and sync `ops.jsonl`.
+3. Write the **Ticket** file.
+4. Update the index.
 
-`repos.toml` does not change. If the file write fails, no **Ticket** file remains. If the file is written and the index update fails, the command exits `1`, the file stays, and the error names the **Ticket id**.
+`repos.toml` does not change. If the append fails, no **Ticket** remains. If the op is durable and the file or index projection fails, the command exits `1`, the op stays, and the error names the **Ticket id**.
 
-Deleting a file by hand does not affect the next id. The next `pk new` mints a new suffix.
+Deleting a file by hand does not drop the **Ticket** and does not free its id. The next `pk new` mints a new suffix.
 
-Letter-only **Repo** ids and the frozen slug are [ADR 0001](adr/0001-letter-repo-ids-and-frozen-slugs.md). The op log that will replace the **Ticket** file as the record is [ADR 0002](adr/0002-op-log-is-the-record.md). This spec still treats the **Ticket** file as the record.
+Letter-only **Repo** ids and the frozen slug are [ADR 0001](adr/0001-letter-repo-ids-and-frozen-slugs.md). The op log is the **Ticket** record ([ADR 0002](adr/0002-op-log-is-the-record.md)).
 
 ## Ticket file
 
@@ -174,10 +175,10 @@ Omit `priority`, `tags`, `branch`, `external_id`, and `external_url` when they a
 | `tags` | Case-sensitive set. No empty tag. No newlines |
 | `branch` | The work branch name, once the person or the agent has created it. No newline. Parkway does not check that the name exists in git |
 | `external_id`, `external_url` | Opaque strings. No format check |
-| `created_at` | Set once, UTC, second precision, written as RFC3339 with a `Z` suffix |
-| `updated_at` | Set on each CLI write that changes the file, same timestamp format |
+| `created_at` | The create op's time. UTC, second precision, written as RFC3339 with a `Z` suffix |
+| `updated_at` | The latest op's time, same timestamp format |
 
-On read, `Z` and `+00:00` are the same instant. Any other offset is a `parse` error. Files already written with a non-UTC offset are not migrated and must be edited by hand. `+00:00` stays valid on read. A read does not rewrite a file only to turn `+00:00` into `Z`.
+Times in the op log are written with a `Z` suffix. On read, `Z` and `+00:00` are the same instant. Any other offset is a `parse` error. The projected file writes the stamp stored on the op. Files already written with a non-UTC offset are not migrated and must be edited by hand. `+00:00` stays valid on read. A read does not rewrite a file only to turn `+00:00` into `Z`.
 
 The body is freeform Markdown. `templates/default.md` is body text only. `pk new` copies it into the new file. If the template is missing, Parkway writes this built-in text there and uses it:
 
@@ -191,7 +192,7 @@ The body is freeform Markdown. `templates/default.md` is body text only. `pk new
 
 Later edits may delete or rename those headings. Parkway does not validate the body.
 
-A file whose frontmatter cannot be parsed, or whose `id` or `repo` disagrees with its path, is a `parse` error on any command that reads it. The command names the path and does not skip the file.
+The **Ticket** file is a projection of the op log. Readers do not parse it. `pk show` and `pk reindex` overwrite a hand edit. A file under `issues/` that the log does not produce is a `parse` error on `pk reindex`, and that command names the path. `pk list`, `pk search`, `pk show`, `pk update`, and `pk promote` do not turn that file into a **Ticket**.
 
 ## Status
 
@@ -210,17 +211,15 @@ Any status may be set from any other. Setting `external_id` does not change stat
 
 ## Writes
 
-Commands that write take an exclusive advisory lock on `$PARKWAY_HOME/parkway.lock` for the whole mutation. Markdown and `repos.toml` are written to a temporary file in the same directory, synced, and renamed over the target.
+Commands that write take an exclusive advisory lock on `$PARKWAY_HOME/parkway.lock` for the append and both projections. `ops.jsonl` is appended and synced. The **Ticket** file and `repos.toml` are written to a temporary file in the same directory, synced, and renamed over the target.
 
-Readers do not take the lock. A reader sees either the previous file or the new file.
+Readers do not take the lock. A trailing partial line in `ops.jsonl`, one with no newline, is ignored. A reader may project a **Ticket** it read before a concurrent append. The next `pk show` or `pk reindex` rewrites the file from the log.
 
-Two updates of one **Ticket** can both succeed. The last rename is the file that remains. The index is repaired from the file on the next read.
-
-`updated_at` changes only when the stored frontmatter or body changes. Repeating the current status, with no other change, succeeds and does not rewrite the file.
+An update that leaves every field unchanged appends nothing and does not rewrite the file. `updated_at` stays at the latest op's time.
 
 ## Index
 
-`index.sqlite` is a cache. The Markdown files and `repos.toml` remain the records.
+`index.sqlite` is a cache. `ops.jsonl` is the **Ticket** record. `repos.toml` remains the **Repo** record.
 
 ```sql
 CREATE TABLE tickets (
@@ -241,9 +240,9 @@ CREATE TABLE tickets (
 );
 ```
 
-`tags` is a JSON array. `pk reindex` rebuilds this table from disk.
+`tags` is a JSON array. `file_mtime_nsec` and `file_size` record the projection file at the last index rebuild, or zero when that file is missing. They are not the freshness signal. `pk reindex` rebuilds this table from `ops.jsonl`.
 
-Before `pk show`, `pk list`, `pk search`, `pk update`, `pk promote`, or `pk repo list` answers, Parkway stats each file in scope. A missing indexed file drops its row. A new file, or a file whose size or mtime differs, is parsed and upserted. Ordering uses `updated_at`, not the file mtime.
+Before `pk show`, `pk list`, `pk search`, `pk update`, `pk promote`, or `pk repo list` answers, Parkway compares `ops.jsonl` size and mtime with the index. A mismatch replays the log into the index. A missing log is size 0 and mtime 0. Ordering uses `updated_at` descending, then **Ticket id** byte order ascending. `pk show` and `pk reindex` also rewrite **Ticket** files. `pk list`, `pk search`, `pk update`, and `pk promote` do not rewrite files on that refresh. `pk update` still projects the **Ticket** it changes.
 
 `pk list`, `pk show`, `pk update`, and `pk search` stay under 50 ms for 5,000 **Tickets** on a local disk, aside from a cold `pk reindex`. Ship a benchmark. Do not fail CI on a shared runner's wall clock.
 
@@ -275,7 +274,7 @@ A warning is also one stderr line, `warning: <message>`, with and without `--jso
 | `not_found` | Unknown **Repo** or **Ticket id** |
 | `invalid` | A field value breaks a rule in this spec |
 | `conflict` | The **Repo** id or the remote is already taken |
-| `parse` | `repos.toml` or a **Ticket** file cannot be read as this spec requires |
+| `parse` | `repos.toml`, `ops.jsonl`, or a stray file under `issues/` cannot be read as this spec requires |
 
 `pk` with no arguments is a usage error that names the commands below.
 
@@ -297,7 +296,7 @@ Lists every **Repo**, ordered by id, byte order, case-sensitive. Each line is:
 jobforge	git@github.com:org/jobforge.git	open=2	in_progress=1
 ```
 
-Counts include direct file edits, because the command refreshes the index first. Zero **Repos** prints no lines and exits `0`.
+Counts come from the op log. A hand edit of a **Ticket** file does not change them. Zero **Repos** prints no lines and exits `0`.
 
 JSON `data`:
 
@@ -343,7 +342,7 @@ List objects omit the body.
 
 ### `pk show <id>`
 
-Human output is the file bytes. An unknown id is `not_found`.
+Human output is the projected file bytes. `pk show` rewrites that file from the log before returning it. An unknown id is `not_found`.
 
 JSON `data.ticket`:
 
@@ -385,9 +384,9 @@ Flags, all optional, at least one required:
 
 Flags apply left to right. An omitted flag leaves the field alone. A present flag whose value is empty clears `priority`, `branch`, `external_id`, or `external_url`. `--append` with an empty string is `invalid`. A tag that is empty or contains a newline is `invalid`.
 
-`--append` joins with a blank line when the body is non-empty: trim trailing whitespace on the existing body, write `\n\n`, then the chunk. The chunk is stored as given. Frontmatter-only updates preserve the body bytes.
+`--append` joins with a blank line when the body is non-empty: trim trailing whitespace on the existing body, write `\n\n`, then the chunk. The chunk is stored as given. The body text is kept when the flag is omitted. The file is re-projected from the log.
 
-The rewrite is one atomic replace. JSON `data` is the show object.
+`pk update` applies to the log and ignores a hand-edited file. One op records the flags in order. The file projection is one atomic replace. JSON `data` is the show object.
 
 ### `pk search <query>`
 
@@ -401,7 +400,7 @@ Order and output match `pk list`. JSON `data` is `{"tickets": [...]}` with the l
 
 ### `pk promote <id>`
 
-Reads the **Ticket** and the **Repo** URL. Writes nothing. Opens no connection.
+Reads the **Ticket** from the log and the **Repo** URL. Writes nothing. Opens no connection. A hand-edited file is left unchanged and is not the payload.
 
 The payload fields are `id`, `repo`, `git_url`, `title`, `status`, `priority`, `tags`, `branch`, `external_id`, `external_url`, and `body`. Unset values are null in JSON. `tags` is an array. `git_url` is the current registry spelling.
 
@@ -417,7 +416,7 @@ Human stdout is the same fields as `key: value` lines, null shown as `~`, a blan
 
 ### `pk reindex`
 
-Rebuilds `index.sqlite` from `issues/`. It does not change `repos.toml`. A directory under `issues/` that is not a registered **Repo** is a `parse` error. A file whose name is not `<id>.md`, or whose frontmatter disagrees with that path, is a `parse` error. A failed rebuild does not replace the index.
+Replays `ops.jsonl`, rebuilds `index.sqlite`, and rewrites each **Ticket** file. It does not change `repos.toml` and does not warn. A directory under `issues/` that is not a registered **Repo** is a `parse` error. A file whose name is not a **Ticket id**, or a file the log does not produce, is a `parse` error. The command names the path. A failed rebuild does not replace the index and does not turn a stray file into an op. A logged **Ticket** whose file was deleted is rewritten.
 
 JSON `data`: `{"tickets": <n>, "repos": <n>}`.
 
@@ -451,12 +450,12 @@ Each row is a test.
 | 14 | `pk repo list` reports id, URL, and open / in-progress counts |
 | 15 | `pk update --status in-progress --branch feat/retry` sets those fields and leaves tags alone. `--branch=` removes the branch. Moving back to `open` keeps the branch |
 | 16 | `--append` adds the chunk under a blank line and preserves earlier body text |
-| 17 | A direct edit of the body is returned by the next `pk show` and is findable by `pk search` without `pk reindex` |
+| 17 | A direct edit of a **Ticket** file is overwritten by `pk show` and `pk reindex`. `pk show`, `pk search`, `pk list`, and `pk promote` return the log |
 | 18 | `pk search "retry storm"` matches across **Repos** and across `completed` and `closed`. `--repo` and `--status` narrow it. Search is case-insensitive. `--tag` filters stay case-sensitive |
 | 19 | `pk promote` exits `0`, prints `git_url` from the registry and the full body, and leaves the file's bytes unchanged |
 | 20 | After `pk update --external-id JF-123 --external-url https://example.invalid/JF-123`, status is unchanged and a second `pk promote` includes that id |
 | 21 | Commands require the full id. `jobforge-1` and `jobforge-0001` are invalid. `pk update --title` does not change the id or the file name |
 | 22 | A **Repo** id is letters only. `job-forge` is rejected. `JF` and `jf` remain distinct |
-| 23 | `pk reindex` indexes a hand-written file whose name is a valid **Ticket id** agreeing with its frontmatter, does not change `repos.toml`, and does not warn. A file whose name is not a **Ticket id** is a `parse` error |
-| 24 | A frontmatter `id` that disagrees with the filename fails the read and names the path |
+| 23 | `pk reindex` replays the op log and rewrites **Ticket** files. It does not change `repos.toml` and does not warn. A file the log does not produce, or whose name is not a **Ticket id**, is a `parse` error and does not replace the index |
+| 24 | A file under `issues/` that the log does not produce is a `parse` error on `pk reindex` and names the path |
 | 25 | `--json` success and failure use the envelopes in this spec. A remote mismatch is exit `0` with a warning on stderr and in `warnings` |

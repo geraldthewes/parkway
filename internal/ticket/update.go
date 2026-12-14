@@ -1,11 +1,7 @@
 package ticket
 
 import (
-	"errors"
 	"fmt"
-	"os"
-	"path"
-	"path/filepath"
 	"strings"
 	"time"
 	"unicode"
@@ -21,9 +17,12 @@ type Op struct {
 	Value string
 }
 
-// Update reads the Ticket file for rawID and applies ops.
-// The lock covers the read and the replace. The index is left alone.
-func Update(home, rawID string, ops []Op) (tkt Ticket, err error) {
+// Update appends one update op for rawID and projects the file and the index.
+// The op applies to the log. A hand-edited file is ignored.
+// project runs inside the lock after the op is durable. An unchanged Ticket
+// appends nothing and leaves the file alone. A failed projection returns the
+// Ticket so the caller can name its id.
+func Update(home, rawID string, ops []Op, project func(string) error) (tkt Ticket, err error) {
 	if err := validateOps(ops); err != nil {
 		return Ticket{}, err
 	}
@@ -54,60 +53,45 @@ func Update(home, rawID string, ops []Op) (tkt Ticket, err error) {
 		}
 	}()
 
-	rel := path.Join("issues", repo, canonical+".md")
-	abs := filepath.Join(home, "issues", repo, canonical+".md")
-	data, err := os.ReadFile(abs)
-	if errors.Is(err, os.ErrNotExist) {
+	data, _, err := ReadLog(home)
+	if err != nil {
+		return Ticket{}, err
+	}
+	tickets, err := ReplayLog(data)
+	if err != nil {
+		return Ticket{}, err
+	}
+	found := false
+	for _, item := range tickets {
+		if item.ID == canonical {
+			tkt = item
+			found = true
+			break
+		}
+	}
+	if !found {
 		return Ticket{}, pkerr.New(pkerr.NotFound, fmt.Sprintf("unknown ticket %q", canonical))
-	}
-	if err != nil {
-		return Ticket{}, err
-	}
-	tkt, err = Read(rel, data)
-	if err != nil {
-		return Ticket{}, err
 	}
 	next := tkt
 	for _, op := range ops {
-		switch op.Kind {
-		case "title":
-			next.Title = op.Value
-		case "status":
-			next.Status = op.Value
-		case "priority":
-			next.Priority = op.Value
-		case "add-tag":
-			next.Tags = addTag(next.Tags, op.Value)
-		case "remove-tag":
-			next.Tags = removeTag(next.Tags, op.Value)
-		case "branch":
-			next.Branch = op.Value
-		case "external-id":
-			next.ExternalID = op.Value
-		case "external-url":
-			next.ExternalURL = op.Value
-		case "append":
-			next.Body = joinAppend(next.Body, op.Value)
-		default:
-			return Ticket{}, fmt.Errorf("pk update: unhandled flag %s", op.Kind)
+		if err := applyField(&next, fieldName(op.Kind), op.Value); err != nil {
+			return Ticket{}, err
 		}
 	}
 	if unchanged(tkt, next) {
 		return tkt, nil
 	}
-	bodyChanged := next.Body != tkt.Body
 	next.UpdatedAt = time.Now().UTC().Truncate(time.Second).Format(time.RFC3339)
-	var out []byte
-	if bodyChanged {
-		out, err = render(next, []byte(next.Body))
-	} else {
-		out, err = renderKeepingBody(next, data)
-	}
-	if err != nil {
+	if err = appendUpdate(home, next, ops); err != nil {
 		return Ticket{}, err
 	}
-	if err = registry.WriteAtomic(abs, out); err != nil {
-		return Ticket{}, err
+	if err = WriteProjected(home, next); err != nil {
+		return next, err
+	}
+	if project != nil {
+		if err = project(home); err != nil {
+			return next, err
+		}
 	}
 	return next, nil
 }
@@ -149,37 +133,6 @@ func validateOps(ops []Op) error {
 		}
 	}
 	return nil
-}
-
-// renderKeepingBody replaces frontmatter and keeps the bytes after the closing
-// frontmatter separator. A frontmatter-only update must not rewrap the body.
-func renderKeepingBody(tkt Ticket, original []byte) ([]byte, error) {
-	raw, err := marshalFront(tkt)
-	if err != nil {
-		return nil, err
-	}
-	suffix, err := bodySuffix(original)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]byte, 0, len(raw)+len(suffix)+8)
-	out = append(out, "---\n"...)
-	out = append(out, raw...)
-	out = append(out, "---\n"...)
-	out = append(out, suffix...)
-	return out, nil
-}
-
-func bodySuffix(original []byte) (string, error) {
-	rest, ok := strings.CutPrefix(string(original), "---\n")
-	if !ok {
-		return "", errors.New("missing frontmatter")
-	}
-	_, suffix, ok := strings.Cut(rest, "\n---\n")
-	if !ok {
-		return "", errors.New("missing closing frontmatter")
-	}
-	return suffix, nil
 }
 
 func addTag(tags []string, tag string) []string {

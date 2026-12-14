@@ -55,10 +55,10 @@ type frontmatter struct {
 	UpdatedAt   string   `yaml:"updated_at"`
 }
 
-// Create mints a Ticket id for repoID and writes its file.
-// The lock covers the mint and the file write. A failed file write
-// leaves repos.toml unchanged.
-func Create(home, repoID, title string) (Ticket, error) {
+// Create mints a Ticket id, appends a create op, and projects the file and the index.
+// project runs inside the lock after the op is durable. A failed projection
+// returns the Ticket so the caller can name its id. repos.toml does not change.
+func Create(home, repoID, title string, project func(string) error) (Ticket, error) {
 	title, err := normalizeTitle(title)
 	if err != nil {
 		return Ticket{}, err
@@ -68,15 +68,15 @@ func Create(home, repoID, title string) (Ticket, error) {
 	} else if err != nil {
 		return Ticket{}, err
 	}
-	tkt, gitURL, err := allocate(home, repoID, title)
+	tkt, gitURL, err := allocate(home, repoID, title, project)
 	if err != nil {
-		return Ticket{}, err
+		return tkt, err
 	}
 	tkt.Warning = checkoutWarning(tkt.Repo, gitURL)
 	return tkt, nil
 }
 
-func allocate(home, repoID, title string) (tkt Ticket, gitURL string, err error) {
+func allocate(home, repoID, title string, project func(string) error) (tkt Ticket, gitURL string, err error) {
 	unlock, err := registry.Lock(home)
 	if err != nil {
 		return Ticket{}, "", err
@@ -127,26 +127,26 @@ func allocate(home, repoID, title string) (tkt Ticket, gitURL string, err error)
 		Body:      string(body),
 		Path:      path.Join("issues", repo.ID, id+".md"),
 	}
-	data, err := render(tkt, body)
-	if err != nil {
+	if err = appendCreate(home, tkt); err != nil {
 		return Ticket{}, "", err
 	}
-	dir := filepath.Join(home, "issues")
-	repoDir := filepath.Join(dir, repo.ID)
-	if err = mkdir0700(dir); err != nil {
-		return Ticket{}, "", err
+	if err = WriteProjected(home, tkt); err != nil {
+		return tkt, repo.GitURL, err
 	}
-	if err = mkdir0700(repoDir); err != nil {
-		return Ticket{}, "", err
-	}
-	if err = registry.WriteAtomic(filepath.Join(repoDir, tkt.ID+".md"), data); err != nil {
-		return Ticket{}, "", err
+	if project != nil {
+		if err = project(home); err != nil {
+			return tkt, repo.GitURL, err
+		}
 	}
 	return tkt, repo.GitURL, nil
 }
 
 func mintID(home, repo, title string) (string, error) {
 	slug := Slug(title)
+	used, err := loggedIDs(home)
+	if err != nil {
+		return "", err
+	}
 	dir := filepath.Join(home, "issues", repo)
 	for range 8 {
 		suffix, err := newSuffix()
@@ -154,12 +154,15 @@ func mintID(home, repo, title string) (string, error) {
 			return "", err
 		}
 		id := CanonicalID(repo, suffix, slug)
-		_, err = os.Stat(filepath.Join(dir, id+".md"))
-		if errors.Is(err, os.ErrNotExist) {
-			return id, nil
+		if _, ok := used[id]; ok {
+			continue
 		}
+		missing, err := pathMissing(filepath.Join(dir, id+".md"))
 		if err != nil {
 			return "", err
+		}
+		if missing {
+			return id, nil
 		}
 	}
 	return "", fmt.Errorf("could not mint a ticket id for %s", repo)

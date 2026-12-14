@@ -3,6 +3,7 @@ package index
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -145,7 +146,7 @@ func TestOpenAcceptsRelativeQuestionMarkPath(t *testing.T) {
 	}
 }
 
-func TestSyncOneSkipsUnchangedAndUpsertsChanged(t *testing.T) {
+func TestSyncLogIgnoresFileEditsUntilTheLogChanges(t *testing.T) {
 	home := t.TempDir()
 	store, err := Open(home)
 	if err != nil {
@@ -153,61 +154,61 @@ func TestSyncOneSkipsUnchangedAndUpsertsChanged(t *testing.T) {
 	}
 	t.Cleanup(func() { store.Close() })
 
-	first := writeIssue(t, home, "jobforge", "jobforge-00000001-ticket", "First")
-	writeIssue(t, home, "jobforge", "jobforge-00000002-ticket", "Second")
-	if err := store.SyncRepo(home, "jobforge", "jobforge-00000001-ticket"); err != nil {
+	const firstID = "jobforge-00000001-ticket"
+	const secondID = "jobforge-00000002-ticket"
+	appendLog(t, home, createLine("01ARZ3NDEKTSV4RRFFQ69G5FAV", firstID, "First"))
+	appendLog(t, home, createLine("01ARZ3NDEKTSV4RRFFQ69G5FAW", secondID, "Second"))
+	first := writeIssue(t, home, "jobforge", firstID, "First")
+	if err := store.SyncRepo(home, "jobforge", firstID); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.SyncRepo(home, "jobforge", "jobforge-00000002-ticket"); err != nil {
-		t.Fatal(err)
+	if got := ticketTitle(t, store, firstID); got != "First" {
+		t.Fatalf("missing row title = %q", got)
 	}
-	if got := ticketTitle(t, store, "jobforge-00000001-ticket"); got != "First" {
-		t.Errorf("missing row title = %q", got)
-	}
-	if got := ticketTitle(t, store, "jobforge-00000002-ticket"); got != "Second" {
-		t.Errorf("second title = %q", got)
+	if got := ticketTitle(t, store, secondID); got != "Second" {
+		t.Fatalf("second title = %q", got)
 	}
 
-	info, err := os.Stat(first)
-	if err != nil {
-		t.Fatal(err)
-	}
 	text, err := os.ReadFile(first)
 	if err != nil {
 		t.Fatal(err)
 	}
 	edited := strings.Replace(string(text), "title: First\n", "title: Later\n", 1)
-	if len(edited) != len(text) {
-		t.Fatalf("same-size edit changed length %d to %d", len(text), len(edited))
-	}
 	if err := os.WriteFile(first, []byte(edited), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Chtimes(first, info.ModTime(), info.ModTime()); err != nil {
+	if err := store.SyncRepo(home, "jobforge", ""); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.SyncRepo(home, "jobforge", "jobforge-00000001-ticket"); err != nil {
-		t.Fatal(err)
-	}
-	if got := ticketTitle(t, store, "jobforge-00000001-ticket"); got != "First" {
-		t.Errorf("unchanged title = %q", got)
-	}
-	if got := ticketTitle(t, store, "jobforge-00000002-ticket"); got != "Second" {
-		t.Errorf("second title = %q", got)
+	if got := ticketTitle(t, store, firstID); got != "First" {
+		t.Fatalf("file edit title = %q", got)
 	}
 
-	later := info.ModTime().Add(time.Second)
-	if err := os.Chtimes(first, later, later); err != nil {
+	appendLog(t, home, `{"v":1,"op_id":"01ARZ3NDEKTSV4RRFFQ69G5FAX","at":"2026-12-10T13:20:00Z","actor":"00000000000000000000000000","repo":"jobforge","id":"jobforge-00000001-ticket","op":"update","changes":[{"field":"title","value":"Later"}]}`)
+	if err := store.SyncRepo(home, "jobforge", ""); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.SyncRepo(home, "jobforge", "jobforge-00000001-ticket"); err != nil {
+	if got := ticketTitle(t, store, firstID); got != "Later" {
+		t.Fatalf("changed title = %q", got)
+	}
+	if got := ticketTitle(t, store, secondID); got != "Second" {
+		t.Fatalf("second title = %q", got)
+	}
+}
+
+func createLine(opID, id, title string) string {
+	return fmt.Sprintf(`{"v":1,"op_id":"%s","at":"2026-12-10T12:20:00Z","actor":"00000000000000000000000000","repo":"jobforge","id":"%s","op":"create","title":"%s","body":"body\n","status":"open"}`, opID, id, title)
+}
+
+func appendLog(t *testing.T, home, line string) {
+	t.Helper()
+	f, err := os.OpenFile(filepath.Join(home, "ops.jsonl"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if got := ticketTitle(t, store, "jobforge-00000001-ticket"); got != "Later" {
-		t.Errorf("changed title = %q", got)
-	}
-	if got := ticketTitle(t, store, "jobforge-00000002-ticket"); got != "Second" {
-		t.Errorf("second title = %q", got)
+	defer f.Close()
+	if _, err := f.WriteString(line + "\n"); err != nil {
+		t.Fatal(err)
 	}
 }
 

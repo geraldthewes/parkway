@@ -55,12 +55,12 @@ func runNew(args []string, env []string, stdout, stderr io.Writer, asJSON bool) 
 	if err != nil {
 		return fail(stdout, stderr, asJSON, err)
 	}
-	tkt, err := ticket.Create(home, repoID, title)
+	tkt, err := ticket.Create(home, repoID, title, syncHome)
 	if err != nil {
+		if tkt.ID != "" {
+			return fail(stdout, stderr, asJSON, namedTicket(err, tkt.ID))
+		}
 		return fail(stdout, stderr, asJSON, err)
-	}
-	if err := syncTicket(home, tkt.Repo, tkt.ID); err != nil {
-		return fail(stdout, stderr, asJSON, namedTicket(err, tkt.ID))
 	}
 	var warnings []string
 	if tkt.Warning != "" {

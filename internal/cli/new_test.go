@@ -136,11 +136,19 @@ func TestFailedTicketWriteLeavesNoTicket(t *testing.T) {
 		t.Fatalf("exit = %d, want 1\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
 	}
 	env := decodeEnv(t, stdout)
-	if env.Error == nil || env.Error.Code != "io" || env.Error.Message == "" {
+	if env.Error == nil || env.Error.Code != "io" || !strings.Contains(env.Error.Message, "ticket ") {
 		t.Fatalf("error = %+v", env.Error)
 	}
 	if !bytes.Equal(before, mustRead(t, filepath.Join(home, "repos.toml"))) {
 		t.Fatal("repos.toml changed")
+	}
+	logText := string(mustRead(t, filepath.Join(home, "ops.jsonl")))
+	if !strings.Contains(logText, `"op":"create"`) || !strings.Contains(env.Error.Message, "retry-storm") && !strings.Contains(logText, "retry-storm") {
+		t.Fatalf("op log = %s\nerror = %+v", logText, env.Error)
+	}
+	info, err := os.Stat(filepath.Join(home, "issues"))
+	if err != nil || info.IsDir() {
+		t.Fatalf("issues = %v dir=%v", err, info != nil && info.IsDir())
 	}
 
 	if err := os.Remove(filepath.Join(home, "issues")); err != nil {
@@ -156,6 +164,10 @@ func TestFailedTicketWriteLeavesNoTicket(t *testing.T) {
 	}
 	if _, path := soleTicket(t, home, "jobforge"); path != ticketFile(home, id) {
 		t.Fatalf("tickets = %s", path)
+	}
+	listed, stderr, code := runPK(t, home, "list", "jobforge")
+	if code != 0 || stderr != "" || strings.Count(listed, "\n") != 2 {
+		t.Fatalf("list = %q exit %d\n%s", listed, code, stderr)
 	}
 }
 

@@ -477,17 +477,23 @@ func TestSearchFindsDirectBodyEdit(t *testing.T) {
 	if err := os.Chtimes(path, later, later); err != nil {
 		t.Fatal(err)
 	}
-	stdout, stderr, code = runPK(t, home, "show", "jobforge-00000001-ticket")
-	if code != 0 || stderr != "" || stdout != edited {
-		t.Fatalf("show = %q exit %d\n%s", stdout, code, stderr)
-	}
 	stdout, stderr, code = runPK(t, home, "search", "omega")
-	if code != 0 || stderr != "" || stdout != "jobforge-00000001-ticket\topen\t-\tKeep\n" {
+	if code != 0 || stderr != "" || stdout != "" {
 		t.Fatalf("edited stdout = %q exit %d\n%s", stdout, code, stderr)
 	}
 	stdout, stderr, code = runPK(t, home, "search", "alpha")
-	if code != 0 || stderr != "" || stdout != "" {
-		t.Fatalf("stale stdout = %q exit %d\n%s", stdout, code, stderr)
+	if code != 0 || stderr != "" || stdout != both {
+		t.Fatalf("logged stdout = %q exit %d\n%s", stdout, code, stderr)
+	}
+	if _, err := os.Stat(gone); !os.IsNotExist(err) {
+		t.Fatal("search recreated the deleted ticket file")
+	}
+	stdout, stderr, code = runPK(t, home, "show", "jobforge-00000001-ticket")
+	if code != 0 || stderr != "" || stdout != text {
+		t.Fatalf("show = %q exit %d\n%s", stdout, code, stderr)
+	}
+	if string(mustRead(t, path)) != text {
+		t.Fatal("show left the hand edit in the ticket file")
 	}
 }
 
@@ -533,15 +539,11 @@ func TestSearchDoesNotSkipUnreadableTicket(t *testing.T) {
 	})
 	plant(t, home, "issues/jobforge/jobforge-00000002-ticket.md", "---\nid: jobforge-2\nrepo: jobforge\ntitle: Bad\nstatus: open\ncreated_at: "+stamp+"\nupdated_at: "+stamp+"\n---\n\nalpha\n")
 	stdout, stderr, code := runPK(t, home, "search", "alpha")
-	if code != 1 || stdout != "" || !strings.Contains(stderr, "issues/jobforge/jobforge-00000002-ticket.md") {
+	if code != 0 || stderr != "" || stdout != "jobforge-00000001-ticket\topen\t-\tKeep\n" {
 		t.Fatalf("exit %d\nstdout %q\nstderr %s", code, stdout, stderr)
 	}
 	stdout, stderr, code = runPK(t, home, "--json", "search", "alpha")
-	if code != 1 || stderr != "" {
+	if code != 0 || stderr != "" || !strings.Contains(stdout, `"id":"jobforge-00000001-ticket"`) {
 		t.Fatalf("json exit %d\n%s\n%s", code, stdout, stderr)
-	}
-	env := decodeEnv(t, stdout)
-	if env.Error == nil || env.Error.Code != "parse" || !strings.Contains(env.Error.Message, "issues/jobforge/jobforge-00000002-ticket.md") {
-		t.Fatalf("error = %+v", env.Error)
 	}
 }
