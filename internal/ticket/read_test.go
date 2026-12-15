@@ -84,7 +84,7 @@ func TestReadAcceptsUTCOffsetZero(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got.CreatedAt != stamp || got.UpdatedAt != stamp {
-		t.Fatalf("timestamps %q %q", got.CreatedAt, got.UpdatedAt)
+		t.Fatalf("Read(%q) created_at=%q updated_at=%q, want %q", rel, got.CreatedAt, got.UpdatedAt, stamp)
 	}
 }
 

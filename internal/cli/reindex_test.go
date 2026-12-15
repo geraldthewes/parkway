@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/geraldthewes/parkway/internal/cli"
+	"github.com/geraldthewes/parkway/internal/registry"
 )
 
 func TestReindexReportsTicketAndRepoCounts(t *testing.T) {
@@ -544,6 +545,10 @@ func TestReindexHoldsLockForTheMutation(t *testing.T) {
 	}
 	t.Cleanup(release)
 
+	probed := make(chan struct{})
+	registry.SetLockProbe(func() { close(probed) })
+	t.Cleanup(func() { registry.SetLockProbe(nil) })
+
 	done := make(chan struct{})
 	var stdout, stderr string
 	var code int
@@ -555,26 +560,36 @@ func TestReindexHoldsLockForTheMutation(t *testing.T) {
 		close(done)
 	}()
 
-	// A reindex still running after blockedWindow is treated as blocked on the lock.
-	// Without a signal at lock acquisition, a slow unblocked reindex that
-	// finishes after blockedWindow is indistinguishable from a blocked one.
-	const blockedWindow = 300 * time.Millisecond
-	select {
-	case <-done:
-		t.Fatalf("reindex finished while lock held: exit %d\n%s\n%s", code, stdout, stderr)
-	case <-time.After(blockedWindow):
-	}
-	if _, err := os.Stat(filepath.Join(home, "index.sqlite")); !os.IsNotExist(err) {
-		t.Fatalf("index.sqlite written while lock held: %v", err)
-	}
-	release()
-	select {
-	case <-done:
-	case <-time.After(30 * time.Second):
-		t.Fatal("reindex did not finish after the lock was released")
-	}
-	if code != 0 || stderr != "" || stdout != "tickets: 1\nrepos: 1\n" {
-		t.Fatalf("stdout = %q exit %d\nstderr %q", stdout, code, stderr)
+	indexPath := filepath.Join(home, "index.sqlite")
+	deadline := time.NewTimer(30 * time.Second)
+	defer deadline.Stop()
+	ticker := time.NewTicker(10 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-probed:
+			if _, err := os.Stat(indexPath); !os.IsNotExist(err) {
+				t.Fatalf("index.sqlite written while lock held: %v", err)
+			}
+			release()
+			select {
+			case <-done:
+			case <-time.After(30 * time.Second):
+				t.Fatal("reindex did not finish after the lock was released")
+			}
+			if code != 0 || stderr != "" || stdout != "tickets: 1\nrepos: 1\n" {
+				t.Fatalf("stdout = %q exit %d\nstderr %q", stdout, code, stderr)
+			}
+			return
+		case <-done:
+			t.Fatalf("reindex finished while lock held: exit %d\n%s\n%s", code, stdout, stderr)
+		case <-ticker.C:
+			if _, err := os.Stat(indexPath); !os.IsNotExist(err) {
+				t.Fatalf("index.sqlite written while lock held: %v", err)
+			}
+		case <-deadline.C:
+			t.Fatal("reindex did not acquire the lock")
+		}
 	}
 }
 

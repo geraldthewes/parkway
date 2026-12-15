@@ -138,6 +138,14 @@ func validateStored(repo Repo) error {
 	return nil
 }
 
+// lockProbe, when non-nil, runs immediately before the exclusive flock.
+var lockProbe func()
+
+// SetLockProbe runs fn immediately before the exclusive flock. Nil is a no-op.
+func SetLockProbe(fn func()) {
+	lockProbe = fn
+}
+
 // Lock takes the exclusive parkway.lock for the whole mutation.
 func Lock(home string) (func() error, error) {
 	f, err := openLock(home)
@@ -197,6 +205,9 @@ func openLock(home string) (*os.File, error) {
 	}
 	if err := f.Chmod(0o600); err != nil {
 		return nil, closeFile(f, err)
+	}
+	if lockProbe != nil {
+		lockProbe()
 	}
 	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
 		return nil, closeFile(f, err)

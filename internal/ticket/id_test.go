@@ -1,21 +1,46 @@
 package ticket_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/geraldthewes/parkway/internal/ticket"
 )
 
 func TestParseIDSplitsAtTheFirstHyphen(t *testing.T) {
-	repo, suffix, slug, err := ticket.ParseID("jobforge-k7m2qx4p-retry-storm")
+	const id = "jobforge-k7m2qx4p-retry-storm"
+	repo, suffix, slug, err := ticket.ParseID(id)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if repo != "jobforge" || suffix != "k7m2qx4p" || slug != "retry-storm" {
-		t.Fatalf("got %s %s %s", repo, suffix, slug)
+		t.Fatalf("ParseID(%q) = %s %s %s, want jobforge k7m2qx4p retry-storm", id, repo, suffix, slug)
 	}
-	if ticket.CanonicalID(repo, suffix, slug) != "jobforge-k7m2qx4p-retry-storm" {
-		t.Fatalf("canonical = %s", ticket.CanonicalID(repo, suffix, slug))
+	if got := ticket.CanonicalID(repo, suffix, slug); got != id {
+		t.Fatalf("CanonicalID(%q, %q, %q) = %q, want %q", repo, suffix, slug, got, id)
+	}
+}
+
+func TestParseIDAccepts48CharacterSlug(t *testing.T) {
+	slug := strings.Repeat("a", 48)
+	id := "jobforge-k7m2qx4p-" + slug
+	repo, suffix, got, err := ticket.ParseID(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if repo != "jobforge" || suffix != "k7m2qx4p" || got != slug {
+		t.Fatalf("ParseID(%q) = %s %s %s, want jobforge k7m2qx4p %s", id, repo, suffix, got, slug)
+	}
+}
+
+func TestParseIDAcceptsSingleCharacterSlug(t *testing.T) {
+	const id = "jobforge-k7m2qx4p-a"
+	repo, suffix, slug, err := ticket.ParseID(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if repo != "jobforge" || suffix != "k7m2qx4p" || slug != "a" {
+		t.Fatalf("ParseID(%q) = %s %s %s, want jobforge k7m2qx4p a", id, repo, suffix, slug)
 	}
 }
 
@@ -25,7 +50,7 @@ func TestParseIDAcceptsLetterRepo(t *testing.T) {
 		t.Fatal(err)
 	}
 	if repo != "JF" || suffix != "aaaaaaaa" || slug != "retry" {
-		t.Fatalf("got %s %s %s", repo, suffix, slug)
+		t.Fatalf("ParseID(%q) = %s %s %s, want JF aaaaaaaa retry", "JF-aaaaaaaa-retry", repo, suffix, slug)
 	}
 }
 
@@ -72,6 +97,9 @@ func TestSlugSpelling(t *testing.T) {
 		{title: "???", want: "ticket"},
 		{title: "C++", want: "c"},
 		{title: "alpha beta gamma delta epsilon zeta eta theta iota", want: "alpha-beta-gamma-delta-epsilon-zeta-eta-theta"},
+		{title: strings.Repeat("a", 48), want: strings.Repeat("a", 48)},
+		{title: strings.Repeat("b", 49), want: strings.Repeat("b", 48)},
+		{title: "ab " + strings.Repeat("a", 44) + " zzz", want: "ab-" + strings.Repeat("a", 44)},
 	}
 	for _, tc := range cases {
 		t.Run(tc.title, func(t *testing.T) {
@@ -80,4 +108,37 @@ func TestSlugSpelling(t *testing.T) {
 			}
 		})
 	}
+}
+
+func FuzzSlug(f *testing.F) {
+	for _, title := range []string{
+		"Retry storm",
+		"Worker retry storm when queue broker hiccups",
+		"Fix the API!",
+		"Don't stop",
+		"Réessayer",
+		"rock & roll",
+		"???",
+		"C++",
+		"alpha beta gamma delta epsilon zeta eta theta iota",
+		"",
+		"abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz",
+	} {
+		f.Add(title)
+	}
+	f.Fuzz(func(t *testing.T, title string) {
+		got := ticket.Slug(title)
+		if got != "ticket" && (got == "" || len(got) > 48) {
+			t.Fatalf("Slug(%q) = %q (%d), want length <= 48 or ticket", title, got, len(got))
+		}
+		if strings.HasPrefix(got, "-") || strings.HasSuffix(got, "-") || strings.Contains(got, "--") {
+			t.Fatalf("Slug(%q) = %q, want no leading, trailing, or doubled hyphens", title, got)
+		}
+		for _, r := range got {
+			if r == '-' || (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+				continue
+			}
+			t.Fatalf("Slug(%q) = %q, want charset [a-z0-9-]", title, got)
+		}
+	})
 }
