@@ -1,6 +1,7 @@
 package index
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"fmt"
@@ -173,8 +174,11 @@ func TestSyncLogIgnoresFileEditsUntilTheLogChanges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	edited := strings.Replace(string(text), "title: First\n", "title: Later\n", 1)
-	if err := os.WriteFile(first, []byte(edited), 0o600); err != nil {
+	edited := []byte(strings.Replace(string(text), "title: First\n", "title: Later\n", 1))
+	if bytes.Equal(edited, text) {
+		t.Fatalf("hand edit did not change %s", first)
+	}
+	if err := os.WriteFile(first, edited, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.SyncRepo(home, "jobforge", ""); err != nil {
