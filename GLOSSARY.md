@@ -35,19 +35,19 @@ The part of a **Ticket id** taken from the **Ticket**'s title at creation. It st
 _Avoid_: title, filename
 
 **Ticket file**:
-The Markdown rendering of one **Ticket**, derived from the **Op log**.
-_Avoid_: record, source of truth
+The Markdown file for one **Ticket**. Until the op-log change lands, this file remains the record, and a direct edit is still visible to `pk show` and `pk search`.
+_Avoid_: source of truth
 
 **Op**:
-An immutable record that a **Ticket** was created or that some of its fields changed.
+An immutable record that a **Ticket** was created or that some of its fields changed. Planned for the op-log change and not implemented on this branch.
 _Avoid_: edit, patch, commit
 
 **Op log**:
-The append-only sequence of **Ops**. It is the record of how **Tickets** change.
+The append-only sequence of **Ops**. It will be the record of how **Tickets** change once ADR 0002 lands. Until that change, the **Ticket file** remains the record.
 _Avoid_: index, journal
 
 **Actor**:
-The local writer that appends an **Op**.
+The local writer that will append an **Op** once the op log lands. Not implemented on this branch.
 _Avoid_: user, agent, owner
 
 **Priority**:
