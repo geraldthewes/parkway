@@ -7,7 +7,7 @@ scope:
   - "README.md"
   - "docs/spec.md"
 level: "mandatory"
-source: "GLOSSARY.md:9-57"
+source: "GLOSSARY.md:9-81"
 coverage_unit: "file"
 exceptions:
   - "The stored status values are `open`, `in-progress`, `completed`, and `closed`, and Review is not a stored value."
@@ -17,4 +17,4 @@ exceptions:
   - "Naming a rejected synonym in order to forbid it is the glossary avoid-list and the spec's difference table."
 ---
 
-Use the glossary's terms. Ticket, not issue, task, bug, note, or card. Repo, not worktree, checkout, or project. Branch, not worktree. External ticket, not promotion or issue. Ticket id, not slug or filename. Priority is the optional urgency low, medium, high, or critical, not severity. Tag, not default tag. Open, not parked, ready, or backlog. Review is deciding whether an Open Ticket should be worked or Closed, not ready or triage. In progress, not promoted or active. Completed, not closed, done, or archived. Closed, not completed, archived, or deleted.
+Use the glossary's terms. Ticket, not issue, task, bug, note, or card. Repo, not worktree, checkout, or project. A Repo id is one or more ASCII letters. Branch, not worktree. External ticket, not promotion or issue. Ticket id is its Repo id, a Suffix, and a Slug, joined by hyphens, not sequence, counter, or filename. Suffix and Slug are named terms. The Ticket file remains the record until the op-log change, and a direct edit is still visible to pk show and pk search. Op, Op log, and Actor are that next change and are not implemented on this branch. Priority is the optional urgency low, medium, high, or critical, not severity. Tag, not default tag. Open, not parked, ready, or backlog. Review is deciding whether an Open Ticket should be worked or Closed, not ready or triage. In progress, not promoted or active. Completed, not closed, done, or archived. Closed, not completed, archived, or deleted.
