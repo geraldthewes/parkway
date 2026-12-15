@@ -47,6 +47,24 @@ type logOp struct {
 	Changes []logChange `json:"changes,omitempty"`
 }
 
+// StatLog reports the size and mtime of ops.jsonl without reading it.
+// A missing log is the zero LogSig, the same value ReadLog returns.
+// Callers that already stored this signature can skip ReadLog.
+func StatLog(home string) (LogSig, error) {
+	info, err := os.Stat(filepath.Join(home, "ops.jsonl"))
+	if errors.Is(err, os.ErrNotExist) {
+		return LogSig{}, nil
+	}
+	if err != nil {
+		return LogSig{}, err
+	}
+	return sigFrom(info), nil
+}
+
+func sigFrom(info os.FileInfo) LogSig {
+	return LogSig{Size: info.Size(), Mtime: info.ModTime().UnixNano()}
+}
+
 // ReadLog reads ops.jsonl. A missing file is an empty log.
 // The returned bytes are the file that matched sig, including a trailing partial line.
 func ReadLog(home string) ([]byte, LogSig, error) {
@@ -67,7 +85,7 @@ func ReadLog(home string) ([]byte, LogSig, error) {
 			return nil, LogSig{}, err
 		}
 		if info.Size() == int64(len(data)) {
-			return data, LogSig{Size: info.Size(), Mtime: info.ModTime().UnixNano()}, nil
+			return data, sigFrom(info), nil
 		}
 	}
 	return nil, LogSig{}, errors.New("ops.jsonl changed while reading")

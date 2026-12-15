@@ -146,6 +146,10 @@ func TestFailedTicketWriteLeavesNoTicket(t *testing.T) {
 	if !strings.Contains(logText, `"op":"create"`) || !strings.Contains(env.Error.Message, "retry-storm") && !strings.Contains(logText, "retry-storm") {
 		t.Fatalf("op log = %s\nerror = %+v", logText, env.Error)
 	}
+	createdID := createIDFromLog(t, logText)
+	if !strings.Contains(env.Error.Message, "ticket "+createdID) {
+		t.Errorf("error = %+v, want ticket %s", env.Error, createdID)
+	}
 	info, err := os.Stat(filepath.Join(home, "issues"))
 	if err != nil || info.IsDir() {
 		t.Fatalf("issues = %v dir=%v", err, info != nil && info.IsDir())
@@ -293,6 +297,7 @@ func TestNewIndexFailureKeepsTheFileAndNamesTheID(t *testing.T) {
 	if !strings.Contains(stderr, "ticket "+id) {
 		t.Fatalf("stderr = %q", stderr)
 	}
+	assertOneCreateOp(t, home, id)
 	if _, err := os.Stat(path); err != nil {
 		t.Fatal(err)
 	}
@@ -317,10 +322,57 @@ func TestNewIndexFailureKeepsTheFileAndNamesTheID(t *testing.T) {
 		if env.Error == nil || env.Error.Code != "io" || !strings.Contains(env.Error.Message, "ticket "+id) {
 			t.Fatalf("error = %+v", env.Error)
 		}
+		assertOneCreateOp(t, home, id)
 		if !bytes.Equal(before, mustRead(t, filepath.Join(home, "repos.toml"))) {
 			t.Fatal("repos.toml changed")
 		}
 	})
+}
+
+func createIDFromLog(t *testing.T, logText string) string {
+	t.Helper()
+	var id string
+	var creates int
+	for _, line := range strings.Split(strings.TrimRight(logText, "\n"), "\n") {
+		var op struct {
+			Kind string `json:"op"`
+			ID   string `json:"id"`
+		}
+		if err := json.Unmarshal([]byte(line), &op); err != nil {
+			t.Fatal(err)
+		}
+		if op.Kind == "create" {
+			creates++
+			id = op.ID
+		}
+	}
+	if creates != 1 || id == "" {
+		t.Fatalf("create ops = %d id %q\n%s", creates, id, logText)
+	}
+	return id
+}
+
+func assertOneCreateOp(t *testing.T, home, id string) {
+	t.Helper()
+	text := string(mustRead(t, filepath.Join(home, "ops.jsonl")))
+	var creates int
+	for _, line := range strings.Split(strings.TrimRight(text, "\n"), "\n") {
+		var op struct {
+			Kind string `json:"op"`
+			ID   string `json:"id"`
+		}
+		if err := json.Unmarshal([]byte(line), &op); err != nil {
+			t.Fatalf("op %q: %v", line, err)
+		}
+		if op.Kind == "create" && op.ID == id {
+			creates++
+			continue
+		}
+		t.Errorf("op = %s %s, want one create for %s", op.Kind, op.ID, id)
+	}
+	if creates != 1 {
+		t.Errorf("create ops = %d, want 1\n%s", creates, text)
+	}
 }
 
 func TestNewTrimsTitle(t *testing.T) {

@@ -32,10 +32,11 @@ A *personal, out-of-repo local issue parking lot*—structured around human-read
 
 ### 2.2 Ticket ID Format
 
-- Every ticket ID combines the literal repo identifier with a hyphen and a 4-digit zero-padded sequence number (`0001` through `9999` by default):
-  - `jobforge` → `jobforge-0001`, `jobforge-0002`, ...
-  - `JF` → `JF-0001`, `JF-0002`, ...
-- The ticket ID (`<repo>-<NNNN>`) serves as the canonical id in YAML frontmatter and forms the filename prefix in `issues/<repo>/`.
+- Every ticket ID is `{repo}-{suffix}-{slug}`:
+  - `jobforge` → `jobforge-k7m2qx4p-worker-retry-storm-when-queue-broker-hiccups`
+  - `JF` → `JF-h3j5k7m9-auth-token-race`
+- The suffix is 8 lowercase Crockford base32 characters (`0-9` and `a-z` without `i`, `l`, `o`, `u`). The slug is taken from the title at creation and does not change when the title changes.
+- The ticket ID is the canonical id in YAML frontmatter and the file name `issues/<repo>/<id>.md`. `jobforge-0001` is not an id. There is no sequence and no alias.
 
 ## 3. Architecture & Storage Model
 
@@ -50,10 +51,10 @@ All Parkway state lives *outside all Git repositories and worktrees* by default 
 ├── index.sqlite                # Rebuildable search/query cache derived from Markdown files
 ├── issues/
 │   ├── jobforge/
-│   │   ├── jobforge-0001-worker-retry-storm.md
-│   │   └── jobforge-0002-stale-lock-cleanup.md
+│   │   ├── jobforge-k7m2qx4p-worker-retry-storm-when-queue-broker-hiccups.md
+│   │   └── jobforge-m4n8p2qr-stale-lock-cleanup.md
 │   └── JF/
-│       └── JF-0001-auth-token-race.md
+│       └── JF-h3j5k7m9-auth-token-race.md
 └── templates/
     └── default.md
 ```
@@ -75,11 +76,11 @@ git_url = "git@github.com:org/auth-service.git"
 default_tags = ["auth"]
 ```
 
-### 3.3 Ticket Schema (`~/.parkway/issues/<repo>/<id>-<slug>.md`)
+### 3.3 Ticket Schema (`~/.parkway/issues/<repo>/<id>.md`)
 
 ```markdown
 ---
-id: jobforge-0001
+id: jobforge-k7m2qx4p-worker-retry-storm-when-queue-broker-hiccups
 repo: jobforge
 git_url: git@github.com:org/jobforge.git
 title: Worker retry storm when queue broker hiccups
@@ -113,9 +114,9 @@ Discovered while testing broker reconnect behavior in `jobforge-wt-42`.
 - *Deterministic commands & `--json` output:* Support `--json` across commands so coding agents and scripts can query, create, inspect, update, and prepare promotions reliably.
 - *Core commands:*
   - `pk repo add <repo> --git-url <url>` — Register or update a short repo identifier and its Git remote URL.
-  - `pk new <repo> "<title>"` — Create the next `<repo>-NNNN` Markdown ticket in `~/.parkway/issues/<repo>/`, capturing repo, git_url, current worktree and branch (when applicable), and timestamps.
+  - `pk new <repo> "<title>"` — Create a `{repo}-{suffix}-{slug}` Markdown ticket in `~/.parkway/issues/<repo>/`, capturing repo, git_url, current worktree and branch (when applicable), and timestamps.
   - `pk list <repo>` — List tickets for `<repo>` with filters for `--status`, `--tag`, `--priority`, and `--json`.
-  - `pk show <id>` — Display full frontmatter and Markdown body for a ticket ID such as `jobforge-0001` or `JF-0001` (supports `--json`).
+  - `pk show <id>` — Display full frontmatter and Markdown body for a ticket ID such as `jobforge-k7m2qx4p-worker-retry-storm-when-queue-broker-hiccups` or `JF-h3j5k7m9-auth-token-race` (supports `--json`).
   - `pk update <id>` — Update fields such as `--status`, `--priority`, `--add-tag` / `--remove-tag`, `--external-id`, or `--external-url`, refreshing `updated_at`.
   - `pk search "<query>"` — Full-text search across tickets, optionally scoped with `--repo <repo>`.
   - `pk promote <id>` — Prepare or execute promotion of the ticket to the team tracker via MCP and record `external_id` (and `external_url` if available).
@@ -147,7 +148,7 @@ Discovered while testing broker reconnect behavior in `jobforge-wt-42`.
 
 ## 6. Phased Roadmap
 
-1. *Phase 1 — Core CLI & External Store:* `~/.parkway` directory setup, `repos.toml` registry, `<repo>-NNNN` ticket generator, YAML frontmatter handling, SQLite indexer, and `--json` support.
+1. *Phase 1 — Core CLI & External Store:* `~/.parkway` directory setup, `repos.toml` registry, `{repo}-{suffix}-{slug}` ticket ids, YAML frontmatter handling, SQLite indexer, and `--json` support.
 2. *Phase 2 — MCP Promotion:* `pk promote <id>` workflow, generic structured MCP payload output, and `external_id` / `external_url` frontmatter persistence.
 3. *Phase 3 — TUI & Local Web Viewer:* Keyboard-driven `pk ui` and local `127.0.0.1` HTML viewer (`pk web`).
 

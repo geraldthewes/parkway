@@ -19,8 +19,8 @@ type Op struct {
 
 // Update appends one update op for rawID and projects the file and the index.
 // The op applies to the log. A hand-edited file is ignored.
-// project runs inside the lock after the op is durable. An unchanged Ticket
-// appends nothing and leaves the file alone. A failed projection returns the
+// project runs inside the lock. An unchanged Ticket appends nothing and leaves
+// the file alone, and still runs project. A failed projection returns the
 // Ticket so the caller can name its id.
 func Update(home, rawID string, ops []Op, project func(string) error) (tkt Ticket, err error) {
 	if err := validateOps(ops); err != nil {
@@ -79,6 +79,11 @@ func Update(home, rawID string, ops []Op, project func(string) error) (tkt Ticke
 		}
 	}
 	if unchanged(tkt, next) {
+		if project != nil {
+			if err = project(home); err != nil {
+				return tkt, err
+			}
+		}
 		return tkt, nil
 	}
 	next.UpdatedAt = time.Now().UTC().Truncate(time.Second).Format(time.RFC3339)

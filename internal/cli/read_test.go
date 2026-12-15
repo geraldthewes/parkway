@@ -255,7 +255,7 @@ func TestShowReturnsDirectBodyEdit(t *testing.T) {
 		t.Errorf("stdout = %q\nwant the logged body", stdout)
 	}
 	if string(mustRead(t, path)) != original {
-		t.Fatal("show left the hand edit in the ticket file")
+		t.Errorf("show left the hand edit in the ticket file")
 	}
 	stdout, stderr, code = runPK(t, home, "--json", "show", id)
 	if code != 0 || stderr != "" {
@@ -392,7 +392,7 @@ updated_at: 2026-12-10T12:20:00Z
 		t.Errorf("error = %+v", env.Error)
 	}
 	if string(mustRead(t, filepath.Join(home, "issues", "jobforge", "jobforge-00000001-ticket.md"))) != raw {
-		t.Fatal("show rewrote the unlogged file")
+		t.Errorf("show rewrote the unlogged file")
 	}
 	stdout, stderr, code = runPK(t, home, "show", "jobforge-00000002-ticket")
 	if code != 0 || stderr != "" || !strings.Contains(stdout, "Still readable") {
@@ -439,7 +439,7 @@ func TestShowOverwritesABrokenProjection(t *testing.T) {
 				t.Fatalf("exit %d\nstdout %q\nstderr %s", code, stdout, stderr)
 			}
 			if string(mustRead(t, path)) != stdout {
-				t.Fatal("show left the broken projection in place")
+				t.Errorf("show left the broken projection in place")
 			}
 			got := showTicket(t, home, "jobforge-00000001-ticket")
 			if got.Title != "Kept" || got.Status != "open" || got.Body != "ok\n" {
