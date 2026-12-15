@@ -27,6 +27,63 @@ func runEnv(t *testing.T, env []string, args ...string) (string, string, int) {
 	return stdout.String(), stderr.String(), code
 }
 
+func printedID(t *testing.T, stdout, slug string) string {
+	t.Helper()
+	id := strings.TrimSuffix(stdout, "\n")
+	if stdout != id+"\n" || !strings.HasSuffix(id, "-"+slug) {
+		t.Fatalf("stdout = %q, want slug %s", stdout, slug)
+	}
+	head := strings.TrimSuffix(id, "-"+slug)
+	dash := strings.IndexByte(head, '-')
+	if dash <= 0 || len(head)-dash-1 != 8 {
+		t.Fatalf("id = %q", id)
+	}
+	return id
+}
+
+func ticketFile(home, id string) string {
+	repo, _, _ := strings.Cut(id, "-")
+	return filepath.Join(home, "issues", repo, id+".md")
+}
+
+func soleTicket(t *testing.T, home, repo string) (string, string) {
+	t.Helper()
+	dir := filepath.Join(home, "issues", repo)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, entry := range entries {
+		if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".md") {
+			names = append(names, entry.Name())
+		}
+	}
+	if len(names) != 1 {
+		t.Fatalf("tickets in %s = %v", repo, names)
+	}
+	id := strings.TrimSuffix(names[0], ".md")
+	return id, filepath.Join(dir, names[0])
+}
+
+func ticketIDFromJSON(t *testing.T, stdout string) string {
+	t.Helper()
+	var env struct {
+		Data struct {
+			Ticket struct {
+				ID string `json:"id"`
+			} `json:"ticket"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &env); err != nil {
+		t.Fatal(err)
+	}
+	if env.Data.Ticket.ID == "" {
+		t.Fatalf("missing id in %s", stdout)
+	}
+	return env.Data.Ticket.ID
+}
+
 func subtestToken(args []string) string {
 	return strings.NewReplacer(" ", "_", "/", "_").Replace(strings.Join(args, " "))
 }
@@ -57,7 +114,7 @@ func TestNoArgsIsUsageAndNamesCommands(t *testing.T) {
 	}
 }
 
-func TestRepoAddCreatesRepoWithNextIDOne(t *testing.T) {
+func TestRepoAddCreatesRepo(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "parkway")
 	const gitURL = "git@github.com:org/jobforge.git"
 	stdout, stderr, code := runPK(t, home, "repo", "add", "jobforge", "--git-url", gitURL)
@@ -82,7 +139,6 @@ func TestRepoAddCreatesRepoWithNextIDOne(t *testing.T) {
 		Repos []struct {
 			ID     string `toml:"id"`
 			GitURL string `toml:"git_url"`
-			NextID int    `toml:"next_id"`
 		} `toml:"repos"`
 	}
 	if err := toml.Unmarshal(data, &doc); err != nil {
@@ -92,7 +148,7 @@ func TestRepoAddCreatesRepoWithNextIDOne(t *testing.T) {
 		t.Fatalf("repos = %+v", doc.Repos)
 	}
 	got := doc.Repos[0]
-	if got.ID != "jobforge" || got.GitURL != gitURL || got.NextID != 1 {
+	if got.ID != "jobforge" || got.GitURL != gitURL {
 		t.Fatalf("repo = %+v", got)
 	}
 }
@@ -120,7 +176,6 @@ func TestRepoAddJSONEnvelope(t *testing.T) {
 					Repo struct {
 						ID     string `json:"id"`
 						GitURL string `json:"git_url"`
-						NextID int    `json:"next_id"`
 					} `json:"repo"`
 				} `json:"data"`
 				Error json.RawMessage `json:"error"`
@@ -137,7 +192,7 @@ func TestRepoAddJSONEnvelope(t *testing.T) {
 			if len(env.Error) != 0 {
 				t.Fatalf("error = %s, want omitted", env.Error)
 			}
-			if env.Data.Repo.ID != "jobforge" || env.Data.Repo.GitURL != gitURL || env.Data.Repo.NextID != 1 {
+			if env.Data.Repo.ID != "jobforge" || env.Data.Repo.GitURL != gitURL {
 				t.Fatalf("data = %+v", env.Data.Repo)
 			}
 		})
@@ -219,12 +274,10 @@ func TestRepoAddUpdatesSpellingOnly(t *testing.T) {
 	const seeded = `[[repos]]
 id = "jobforge"
 git_url = "git@github.com:org/jobforge.git"
-next_id = 4
 
 [[repos]]
 id = "JF"
 git_url = "https://github.com/org/auth-service.git"
-next_id = 7
 `
 	if err := os.WriteFile(filepath.Join(home, "repos.toml"), []byte(seeded), 0o600); err != nil {
 		t.Fatal(err)
@@ -243,14 +296,13 @@ next_id = 7
 			Repo struct {
 				ID     string `json:"id"`
 				GitURL string `json:"git_url"`
-				NextID int    `json:"next_id"`
 			} `json:"repo"`
 		} `json:"data"`
 	}
 	if err := json.Unmarshal([]byte(stdout), &env); err != nil {
 		t.Fatalf("unmarshal %q: %v", stdout, err)
 	}
-	if !env.OK || env.Data.Repo.ID != "jobforge" || env.Data.Repo.GitURL != spelling || env.Data.Repo.NextID != 4 {
+	if !env.OK || env.Data.Repo.ID != "jobforge" || env.Data.Repo.GitURL != spelling {
 		t.Fatalf("data = %+v", env.Data.Repo)
 	}
 
@@ -262,7 +314,6 @@ next_id = 7
 		Repos []struct {
 			ID     string `toml:"id"`
 			GitURL string `toml:"git_url"`
-			NextID int    `toml:"next_id"`
 		} `toml:"repos"`
 	}
 	if err := toml.Unmarshal(data, &doc); err != nil {
@@ -271,10 +322,10 @@ next_id = 7
 	if len(doc.Repos) != 2 {
 		t.Fatalf("repos = %+v", doc.Repos)
 	}
-	if doc.Repos[0].ID != "jobforge" || doc.Repos[0].GitURL != spelling || doc.Repos[0].NextID != 4 {
+	if doc.Repos[0].ID != "jobforge" || doc.Repos[0].GitURL != spelling {
 		t.Fatalf("jobforge = %+v", doc.Repos[0])
 	}
-	if doc.Repos[1].ID != "JF" || doc.Repos[1].GitURL != "https://github.com/org/auth-service.git" || doc.Repos[1].NextID != 7 {
+	if doc.Repos[1].ID != "JF" || doc.Repos[1].GitURL != "https://github.com/org/auth-service.git" {
 		t.Fatalf("JF = %+v", doc.Repos[1])
 	}
 }
@@ -289,17 +340,11 @@ func TestRepoIDsAreCaseSensitive(t *testing.T) {
 	if _, stderr, code := runPK(t, home, "repo", "add", "jf", "--git-url", lowerURL); code != 0 {
 		t.Fatalf("jf: exit %d\n%s", code, stderr)
 	}
-	if _, stderr, code := runPK(t, home, "repo", "add", "my.repo", "--git-url", "https://github.com/org/my.repo.git"); code != 0 {
-		t.Fatalf("my.repo: exit %d\n%s", code, stderr)
-	}
-	if _, stderr, code := runPK(t, home, "repo", "add", "job-forge", "--git-url", "git@github.com:org/job-forge.git"); code != 0 {
-		t.Fatalf("job-forge: exit %d\n%s", code, stderr)
-	}
-	if _, stderr, code := runPK(t, home, "repo", "add", "a_b1", "--git-url", "ssh://git@github.com/org/a_b1"); code != 0 {
-		t.Fatalf("a_b1: exit %d\n%s", code, stderr)
-	}
-	if _, stderr, code := runPK(t, home, "repo", "add", "1forge", "--git-url", "git@github.com:org/1forge.git"); code != 0 {
-		t.Fatalf("1forge: exit %d\n%s", code, stderr)
+	for _, id := range []string{"my.repo", "job-forge", "a_b1", "1forge"} {
+		stdout, stderr, code := runPK(t, home, "repo", "add", id, "--git-url", "https://github.com/org/other-remote.git")
+		if code != 1 || stdout != "" || !strings.Contains(stderr, id) {
+			t.Fatalf("%s: exit %d stdout %q stderr %s", id, code, stdout, stderr)
+		}
 	}
 
 	data, err := os.ReadFile(filepath.Join(home, "repos.toml"))
@@ -313,7 +358,7 @@ func TestRepoIDsAreCaseSensitive(t *testing.T) {
 		t.Fatalf("dotted id was nested:\n%s", data)
 	}
 	repos := readRepos(t, data)
-	if len(repos) != 6 {
+	if len(repos) != 2 {
 		t.Fatalf("repos = %+v", repos)
 	}
 	want := []struct {
@@ -321,20 +366,16 @@ func TestRepoIDsAreCaseSensitive(t *testing.T) {
 	}{
 		{"JF", jfURL},
 		{"jf", lowerURL},
-		{"my.repo", "https://github.com/org/my.repo.git"},
-		{"job-forge", "git@github.com:org/job-forge.git"},
-		{"a_b1", "ssh://git@github.com/org/a_b1"},
-		{"1forge", "git@github.com:org/1forge.git"},
 	}
 	for i, w := range want {
-		if repos[i].ID != w.id || repos[i].GitURL != w.gitURL || repos[i].NextID != 1 {
+		if repos[i].ID != w.id || repos[i].GitURL != w.gitURL {
 			t.Fatalf("repo %d = %+v, want %+v", i, repos[i], w)
 		}
 	}
 }
 
 func TestRepoAddRejectsInvalidIDs(t *testing.T) {
-	ids := []string{"-x", "x-", "", ".dot", "_under", "a-", "has space", "a/b", "ü"}
+	ids := []string{"-x", "x-", "", ".dot", "_under", "a-", "has space", "a/b", "ü", "job-forge", "my.repo", "a_b1", "1forge", "a1"}
 	for _, id := range ids {
 		t.Run(id, func(t *testing.T) {
 			home := filepath.Join(t.TempDir(), "parkway")
@@ -408,12 +449,10 @@ func TestDuplicateRepoIDIsParse(t *testing.T) {
 	const seeded = `[[repos]]
 id = "jobforge"
 git_url = "git@github.com:org/jobforge.git"
-next_id = 1
 
 [[repos]]
 id = "jobforge"
 git_url = "https://github.com/org/auth-service.git"
-next_id = 2
 `
 	path := filepath.Join(home, "repos.toml")
 	if err := os.WriteFile(path, []byte(seeded), 0o600); err != nil {
@@ -448,9 +487,10 @@ func TestReposTomlThatBreaksTheSpecIsParse(t *testing.T) {
 		body string
 	}{
 		{name: "broken", body: "[[repos\n"},
-		{name: "next-id", body: "[[repos]]\nid = \"jobforge\"\ngit_url = \"git@github.com:org/jobforge.git\"\nnext_id = 0\n"},
-		{name: "empty-url", body: "[[repos]]\nid = \"jobforge\"\ngit_url = \"\"\nnext_id = 1\n"},
-		{name: "bad-id", body: "[[repos]]\nid = \"-x\"\ngit_url = \"git@github.com:org/jobforge.git\"\nnext_id = 1\n"},
+		{name: "next-id", body: "[[repos]]\nid = \"jobforge\"\ngit_url = \"git@github.com:org/jobforge.git\"\nnext_id = 1\n"},
+		{name: "hyphenated-id", body: "[[repos]]\nid = \"job-forge\"\ngit_url = \"git@github.com:org/job-forge.git\"\n"},
+		{name: "empty-url", body: "[[repos]]\nid = \"jobforge\"\ngit_url = \"\"\n"},
+		{name: "bad-id", body: "[[repos]]\nid = \"-x\"\ngit_url = \"git@github.com:org/jobforge.git\"\n"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -581,7 +621,7 @@ func TestRepoAddStoresTypedSpelling(t *testing.T) {
 		t.Fatalf("add: exit %d\n%s", code, stderr)
 	}
 	repos := readRepos(t, mustRead(t, filepath.Join(home, "repos.toml")))
-	if len(repos) != 1 || repos[0].GitURL != typed || repos[0].NextID != 1 {
+	if len(repos) != 1 || repos[0].GitURL != typed {
 		t.Fatalf("stored = %+v", repos)
 	}
 	const spelling = "ssh://git@github.com/org/jobforge"
@@ -589,7 +629,7 @@ func TestRepoAddStoresTypedSpelling(t *testing.T) {
 		t.Fatalf("respell: exit %d\n%s", code, stderr)
 	}
 	repos = readRepos(t, mustRead(t, filepath.Join(home, "repos.toml")))
-	if len(repos) != 1 || repos[0].GitURL != spelling || repos[0].NextID != 1 {
+	if len(repos) != 1 || repos[0].GitURL != spelling {
 		t.Fatalf("updated = %+v", repos)
 	}
 }
@@ -777,7 +817,6 @@ func TestRepoAddRequiresIDAndGitURL(t *testing.T) {
 type repoRow struct {
 	ID     string `toml:"id"`
 	GitURL string `toml:"git_url"`
-	NextID int    `toml:"next_id"`
 }
 
 type envelope struct {

@@ -27,11 +27,11 @@ func Update(home, rawID string, ops []Op) (tkt Ticket, err error) {
 	if err := validateOps(ops); err != nil {
 		return Ticket{}, err
 	}
-	repo, seq, err := ParseID(rawID)
+	repo, _, _, err := ParseID(rawID)
 	if err != nil {
 		return Ticket{}, pkerr.New(pkerr.Invalid, fmt.Sprintf("invalid ticket id %q", rawID))
 	}
-	canonical := CanonicalID(repo, seq)
+	canonical := rawID
 	repos, err := registry.Load(home)
 	if err != nil {
 		return Ticket{}, err
@@ -96,7 +96,7 @@ func Update(home, rawID string, ops []Op) (tkt Ticket, err error) {
 		return tkt, nil
 	}
 	bodyChanged := next.Body != tkt.Body
-	next.UpdatedAt = time.Now().Truncate(time.Second).Format("2006-01-02T15:04:05-07:00")
+	next.UpdatedAt = time.Now().UTC().Truncate(time.Second).Format(time.RFC3339)
 	var out []byte
 	if bodyChanged {
 		out, err = render(next, []byte(next.Body))

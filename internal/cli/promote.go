@@ -20,11 +20,11 @@ func runPromote(args []string, env []string, stdout, stderr io.Writer, asJSON bo
 		msg := fmt.Sprintf("%s\n\n%s", err.Error(), usageText())
 		return fail(stdout, stderr, asJSON, pkerr.New(pkerr.Usage, msg))
 	}
-	repo, seq, err := ticket.ParseID(id)
+	repo, _, _, err := ticket.ParseID(id)
 	if err != nil {
 		return fail(stdout, stderr, asJSON, pkerr.New(pkerr.Invalid, fmt.Sprintf("invalid ticket id %q", id)))
 	}
-	canonical := ticket.CanonicalID(repo, seq)
+	canonical := id
 	home, err := homeFrom(env)
 	if err != nil {
 		return fail(stdout, stderr, asJSON, err)

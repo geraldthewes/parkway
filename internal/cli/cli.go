@@ -60,7 +60,7 @@ func runNew(args []string, env []string, stdout, stderr io.Writer, asJSON bool) 
 		return fail(stdout, stderr, asJSON, err)
 	}
 	if err := syncTicket(home, tkt.Repo, tkt.ID); err != nil {
-		return fail(stdout, stderr, asJSON, err)
+		return fail(stdout, stderr, asJSON, namedTicket(err, tkt.ID))
 	}
 	var warnings []string
 	if tkt.Warning != "" {
@@ -163,15 +163,22 @@ type repoData struct {
 type repoJSON struct {
 	ID     string `json:"id"`
 	GitURL string `json:"git_url"`
-	NextID int    `json:"next_id"`
 }
 
 func writeSuccess(stdout, stderr io.Writer, repo registry.Repo) int {
 	return writeOK(stdout, stderr, nil, repoData{Repo: repoJSON{
 		ID:     repo.ID,
 		GitURL: repo.GitURL,
-		NextID: repo.NextID,
 	}})
+}
+
+func namedTicket(err error, id string) error {
+	msg := fmt.Sprintf("ticket %s: %s", id, err.Error())
+	var pe *pkerr.Error
+	if errors.As(err, &pe) {
+		return pkerr.New(pe.Code, msg)
+	}
+	return pkerr.New(pkerr.IO, msg)
 }
 
 type ticketData struct {

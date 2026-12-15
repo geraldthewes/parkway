@@ -45,14 +45,14 @@ func BenchmarkShow(b *testing.B) {
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		var stdout, stderr bytes.Buffer
-		if code := cli.Run([]string{"show", "jobforge-0001"}, env, &stdout, &stderr); code != 0 {
+		if code := cli.Run([]string{"show", "jobforge-00000001-ticket"}, env, &stdout, &stderr); code != 0 {
 			b.Fatalf("show exit %d\n%s", code, stderr.String())
 		}
 	}
 }
 
 // BenchmarkUpdate times pk update --status over 5,000 tickets. Iterations
-// alternate jobforge-0001 between in-progress and open so each measured
+// alternate jobforge-00000001-ticket between in-progress and open so each measured
 // call writes. go test does not run it; there is no wall-clock gate.
 func BenchmarkUpdate(b *testing.B) {
 	home := benchTicketHome(b)
@@ -64,7 +64,7 @@ func BenchmarkUpdate(b *testing.B) {
 			status = "open"
 		}
 		var stdout, stderr bytes.Buffer
-		if code := cli.Run([]string{"update", "jobforge-0001", "--status", status}, env, &stdout, &stderr); code != 0 {
+		if code := cli.Run([]string{"update", "jobforge-00000001-ticket", "--status", status}, env, &stdout, &stderr); code != 0 {
 			b.Fatalf("update exit %d\n%s", code, stderr.String())
 		}
 	}
@@ -76,13 +76,13 @@ func benchTicketHome(b *testing.B) string {
 	if err := os.MkdirAll(filepath.Join(home, "issues", "jobforge"), 0o700); err != nil {
 		b.Fatal(err)
 	}
-	const repos = "[[repos]]\nid = \"jobforge\"\ngit_url = \"git@github.com:org/jobforge.git\"\nnext_id = 5001\n"
+	const repos = "[[repos]]\nid = \"jobforge\"\ngit_url = \"git@github.com:org/jobforge.git\"\n"
 	if err := os.WriteFile(filepath.Join(home, "repos.toml"), []byte(repos), 0o600); err != nil {
 		b.Fatal(err)
 	}
-	const stamp = "2026-12-10T12:20:00-05:00"
+	const stamp = "2026-12-10T12:20:00Z"
 	for seq := 1; seq <= 5000; seq++ {
-		id := fmt.Sprintf("jobforge-%04d", seq)
+		id := fixedID("jobforge", seq)
 		body := fmt.Sprintf("---\nid: %s\nrepo: jobforge\ntitle: T\nstatus: open\ncreated_at: %s\nupdated_at: %s\n---\n\n", id, stamp, stamp)
 		if err := os.WriteFile(filepath.Join(home, "issues", "jobforge", id+".md"), []byte(body), 0o600); err != nil {
 			b.Fatal(err)

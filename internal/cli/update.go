@@ -25,7 +25,7 @@ func runUpdate(args []string, env []string, stdout, stderr io.Writer, asJSON boo
 		return fail(stdout, stderr, asJSON, err)
 	}
 	if err := syncTicket(home, tkt.Repo, tkt.ID); err != nil {
-		return fail(stdout, stderr, asJSON, err)
+		return fail(stdout, stderr, asJSON, namedTicket(err, tkt.ID))
 	}
 	if asJSON {
 		return writeOK(stdout, stderr, nil, showJSON(tkt))

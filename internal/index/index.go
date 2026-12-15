@@ -24,7 +24,6 @@ import (
 const schema = `CREATE TABLE IF NOT EXISTS tickets (
   id TEXT PRIMARY KEY,
   repo TEXT NOT NULL,
-  seq INTEGER NOT NULL,
   title TEXT NOT NULL,
   status TEXT NOT NULL,
   priority TEXT,
@@ -40,12 +39,11 @@ const schema = `CREATE TABLE IF NOT EXISTS tickets (
 )`
 
 const upsertSQL = `INSERT INTO tickets (
-  id, repo, seq, title, status, priority, tags, branch, external_id, external_url,
+  id, repo, title, status, priority, tags, branch, external_id, external_url,
   created_at, updated_at, body, file_mtime_nsec, file_size
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(id) DO UPDATE SET
   repo = excluded.repo,
-  seq = excluded.seq,
   title = excluded.title,
   status = excluded.status,
   priority = excluded.priority,
@@ -163,7 +161,6 @@ func (s *Store) Ticket(id string) (ticket.Ticket, error) {
 type Listed struct {
 	ID         string
 	Repo       string
-	Seq        int
 	Title      string
 	Status     string
 	Priority   string
@@ -176,9 +173,9 @@ type Listed struct {
 // List returns Tickets for repo after the caller has synced that repo.
 // statuses is required. tags keep Tickets that contain every tag.
 // priorities keep Tickets whose priority is one of the values; an empty
-// priorities slice does not filter. Order is recency descending, then sequence.
+// priorities slice does not filter. Order is updated_at descending, then id.
 func (s *Store) List(repo string, statuses, tags, priorities []string) ([]Listed, error) {
-	rows, err := s.db.Query(`SELECT id, repo, seq, title, status, priority, tags, branch, external_id, updated_at, file_mtime_nsec FROM tickets WHERE repo = ?`, repo)
+	rows, err := s.db.Query(`SELECT id, repo, title, status, priority, tags, branch, external_id, updated_at, file_mtime_nsec FROM tickets WHERE repo = ?`, repo)
 	if err != nil {
 		return nil, err
 	}
@@ -195,7 +192,7 @@ func (s *Store) List(repo string, statuses, tags, priorities []string) ([]Listed
 		var priority, branch, externalID sql.NullString
 		var tagsJSON string
 		var mtime int64
-		if err = rows.Scan(&item.ID, &item.Repo, &item.Seq, &item.Title, &item.Status, &priority, &tagsJSON, &branch, &externalID, &item.UpdatedAt, &mtime); err != nil {
+		if err = rows.Scan(&item.ID, &item.Repo, &item.Title, &item.Status, &priority, &tagsJSON, &branch, &externalID, &item.UpdatedAt, &mtime); err != nil {
 			break
 		}
 		item.Priority = priority.String
@@ -230,7 +227,7 @@ func (s *Store) List(repo string, statuses, tags, priorities []string) ([]Listed
 		if !ranked[i].recency.Equal(ranked[j].recency) {
 			return ranked[i].recency.After(ranked[j].recency)
 		}
-		return ranked[i].item.Seq < ranked[j].item.Seq
+		return ranked[i].item.ID < ranked[j].item.ID
 	})
 	out := make([]Listed, len(ranked))
 	for i := range ranked {
@@ -241,9 +238,9 @@ func (s *Store) List(repo string, statuses, tags, priorities []string) ([]Listed
 
 // Search returns cached Tickets in repos whose status is one of statuses
 // and where every token is a case-insensitive substring of the title, the
-// body, a tag, or the canonical id. Order is recency descending, then sequence.
+// body, a tag, or the canonical id. Order is updated_at descending, then id.
 func (s *Store) Search(repos, statuses, tokens []string) ([]Listed, error) {
-	rows, err := s.db.Query(`SELECT id, repo, seq, title, status, priority, tags, branch, external_id, updated_at, body, file_mtime_nsec FROM tickets`)
+	rows, err := s.db.Query(`SELECT id, repo, title, status, priority, tags, branch, external_id, updated_at, body, file_mtime_nsec FROM tickets`)
 	if err != nil {
 		return nil, err
 	}
@@ -266,7 +263,7 @@ func (s *Store) Search(repos, statuses, tokens []string) ([]Listed, error) {
 		var priority, branch, externalID sql.NullString
 		var tagsJSON, body string
 		var mtime int64
-		if err := rows.Scan(&item.ID, &item.Repo, &item.Seq, &item.Title, &item.Status, &priority, &tagsJSON, &branch, &externalID, &item.UpdatedAt, &body, &mtime); err != nil {
+		if err := rows.Scan(&item.ID, &item.Repo, &item.Title, &item.Status, &priority, &tagsJSON, &branch, &externalID, &item.UpdatedAt, &body, &mtime); err != nil {
 			return nil, err
 		}
 		item.Priority = priority.String
@@ -346,9 +343,6 @@ func sortListed(ranked []struct {
 		if !ranked[i].recency.Equal(ranked[j].recency) {
 			return ranked[i].recency.After(ranked[j].recency)
 		}
-		if ranked[i].item.Seq != ranked[j].item.Seq {
-			return ranked[i].item.Seq < ranked[j].item.Seq
-		}
 		return ranked[i].item.ID < ranked[j].item.ID
 	})
 }
@@ -362,7 +356,6 @@ type StatusCounts struct {
 // Parsed is one Ticket file to store in the cache.
 type Parsed struct {
 	Ticket ticket.Ticket
-	Seq    int
 	Size   int64
 	Mtime  int64
 }
@@ -403,7 +396,6 @@ func rowFrom(file Parsed) (dbTicket, error) {
 	return dbTicket{
 		id:          file.Ticket.ID,
 		repo:        file.Ticket.Repo,
-		seq:         file.Seq,
 		title:       file.Ticket.Title,
 		status:      file.Ticket.Status,
 		priority:    file.Ticket.Priority,
@@ -457,16 +449,8 @@ func (s *Store) Counts() (map[string]StatusCounts, error) {
 	return out, nil
 }
 
-func recency(updatedAt string, mtimeNsec int64) (time.Time, error) {
-	updated, err := time.Parse(time.RFC3339, updatedAt)
-	if err != nil {
-		return time.Time{}, err
-	}
-	mtime := time.Unix(0, mtimeNsec)
-	if mtime.After(updated) {
-		return mtime, nil
-	}
-	return updated, nil
+func recency(updatedAt string, _ int64) (time.Time, error) {
+	return time.Parse(time.RFC3339, updatedAt)
 }
 
 func hasAllTags(have, want []string) bool {
@@ -501,7 +485,6 @@ type scanned struct {
 	id    string
 	rel   string
 	abs   string
-	seq   int
 	size  int64
 	mtime int64
 }
@@ -514,7 +497,6 @@ type meta struct {
 type dbTicket struct {
 	id          string
 	repo        string
-	seq         int
 	title       string
 	status      string
 	priority    string
@@ -531,8 +513,7 @@ type dbTicket struct {
 
 func (s *Store) syncOne(home, repo, id string) error {
 	name := id + ".md"
-	seq, ok := canonicalFile(repo, name)
-	if !ok {
+	if !canonicalFile(repo, name) {
 		return pkerr.New(pkerr.Invalid, fmt.Sprintf("invalid ticket id %q", id))
 	}
 	abs := filepath.Join(home, "issues", repo, name)
@@ -547,7 +528,6 @@ func (s *Store) syncOne(home, repo, id string) error {
 		id:    id,
 		rel:   path.Join("issues", repo, name),
 		abs:   abs,
-		seq:   seq,
 		size:  info.Size(),
 		mtime: info.ModTime().UnixNano(),
 	}
@@ -568,8 +548,7 @@ func scanRepo(home, repo string) ([]scanned, error) {
 	}
 	files := make([]scanned, 0, len(entries))
 	for _, ent := range entries {
-		seq, ok := canonicalFile(repo, ent.Name())
-		if !ok {
+		if !canonicalFile(repo, ent.Name()) {
 			continue
 		}
 		abs := filepath.Join(dir, ent.Name())
@@ -585,7 +564,6 @@ func scanRepo(home, repo string) ([]scanned, error) {
 			id:    id,
 			rel:   path.Join("issues", repo, ent.Name()),
 			abs:   abs,
-			seq:   seq,
 			size:  info.Size(),
 			mtime: info.ModTime().UnixNano(),
 		})
@@ -593,16 +571,13 @@ func scanRepo(home, repo string) ([]scanned, error) {
 	return files, nil
 }
 
-func canonicalFile(repo, name string) (int, bool) {
+func canonicalFile(repo, name string) bool {
 	id, ok := strings.CutSuffix(name, ".md")
 	if !ok {
-		return 0, false
+		return false
 	}
-	gotRepo, seq, err := ticket.ParseID(id)
-	if err != nil || gotRepo != repo || ticket.CanonicalID(gotRepo, seq) != id {
-		return 0, false
-	}
-	return seq, true
+	gotRepo, _, _, err := ticket.ParseID(id)
+	return err == nil && gotRepo == repo
 }
 
 func (s *Store) syncFiles(repo string, files []scanned, sole bool) error {
@@ -641,7 +616,6 @@ func (s *Store) syncFiles(repo string, files []scanned, sole bool) error {
 		upserts = append(upserts, dbTicket{
 			id:          file.id,
 			repo:        repo,
-			seq:         file.seq,
 			title:       tkt.Title,
 			status:      tkt.Status,
 			priority:    tkt.Priority,
@@ -735,7 +709,6 @@ func applyTx(tx *sql.Tx, deletes []string, upserts []dbTicket) error {
 		if _, err := tx.Exec(upsertSQL,
 			row.id,
 			row.repo,
-			row.seq,
 			row.title,
 			row.status,
 			nullable(row.priority),

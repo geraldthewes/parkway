@@ -62,19 +62,18 @@ func TestConcurrentNewAssignsDistinctIDs(t *testing.T) {
 		if r.stderr != "" {
 			t.Fatalf("stderr = %q", r.stderr)
 		}
-		ids[r.stdout] = true
-	}
-	if !ids["jobforge-0001\n"] || !ids["jobforge-0002\n"] || len(ids) != 2 {
-		t.Fatalf("ids = %#v", ids)
-	}
-	for _, id := range []string{"jobforge-0001.md", "jobforge-0002.md"} {
-		if _, err := os.Stat(filepath.Join(home, "issues", "jobforge", id)); err != nil {
+		id := printedID(t, r.stdout, "retry-storm")
+		ids[id] = true
+		if _, err := os.Stat(ticketFile(home, id)); err != nil {
 			t.Fatal(err)
 		}
 	}
+	if len(ids) != 2 {
+		t.Fatalf("ids = %#v", ids)
+	}
 	repos := readRepos(t, mustRead(t, filepath.Join(home, "repos.toml")))
-	if len(repos) != 1 || repos[0].NextID != 3 {
-		t.Fatalf("next_id = %+v", repos)
+	if len(repos) != 1 || repos[0].GitURL != jobforgeURL {
+		t.Fatalf("repos = %+v", repos)
 	}
 }
 
@@ -102,7 +101,8 @@ func TestNewWarnsWhenCheckoutRemoteDoesNotMatch(t *testing.T) {
 			if stderr != "warning: "+wantMsg+"\n" {
 				t.Fatalf("stderr = %q", stderr)
 			}
-			data := mustRead(t, filepath.Join(home, "issues", "jobforge", "jobforge-0001.md"))
+			id, path := soleTicket(t, home, "jobforge")
+			data := mustRead(t, path)
 			for _, absent := range []string{jobforgeURL, checkout, "branch:", "feat/not-stored", "https://github.com/org/other.git"} {
 				if strings.Contains(string(data), absent) {
 					t.Fatalf("ticket file contains %q\n%s", absent, data)
@@ -113,19 +113,29 @@ func TestNewWarnsWhenCheckoutRemoteDoesNotMatch(t *testing.T) {
 				if len(env.Warnings) != 1 || env.Warnings[0] != wantMsg {
 					t.Fatalf("warnings = %#v", env.Warnings)
 				}
-				if env.Data.Ticket.ID != "jobforge-0001" || env.Data.Ticket.Path != "issues/jobforge/jobforge-0001.md" {
+				if env.Data.Ticket.ID != id || env.Data.Ticket.Path != "issues/jobforge/"+id+".md" || !strings.HasSuffix(id, "-retry-storm") {
 					t.Fatalf("ticket = %+v", env.Data.Ticket)
 				}
 				return
 			}
-			if stdout != "jobforge-0001\n" {
+			if printedID(t, stdout, "retry-storm") != id {
 				t.Fatalf("stdout = %q", stdout)
 			}
 		})
 	}
 }
 
-func TestNewTimestampUsesPlusZeroInUTC(t *testing.T) {
+func TestNewTimestampUsesZulu(t *testing.T) {
+	t.Run("UTC", func(t *testing.T) {
+		assertNewTimestampZulu(t, "UTC")
+	})
+	t.Run("Pacific/Auckland", func(t *testing.T) {
+		assertNewTimestampZulu(t, "Pacific/Auckland")
+	})
+}
+
+func assertNewTimestampZulu(t *testing.T, zone string) {
+	t.Helper()
 	home := filepath.Join(t.TempDir(), "parkway")
 	outside := t.TempDir()
 	addJobforge(t, home)
@@ -135,21 +145,22 @@ func TestNewTimestampUsesPlusZeroInUTC(t *testing.T) {
 	}
 	cmd := exec.Command(bin, "-test.run=^TestPKNewHelper$", "--", "new", "jobforge", "Retry storm")
 	cmd.Dir = outside
-	cmd.Env = setEnv(helperEnv(home), "TZ", "UTC")
+	cmd.Env = setEnv(helperEnv(home), "TZ", zone)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
 		t.Fatalf("%v\nstdout: %s\nstderr: %s", err, stdout.String(), stderr.String())
 	}
-	if stderr.String() != "" || stdout.String() != "jobforge-0001\n" {
-		t.Fatalf("stdout %q stderr %q", stdout.String(), stderr.String())
+	if stderr.String() != "" {
+		t.Fatalf("stderr %q", stderr.String())
 	}
-	values := frontmatterValues(t, mustRead(t, filepath.Join(home, "issues", "jobforge", "jobforge-0001.md")))
+	id := printedID(t, stdout.String(), "retry-storm")
+	values := frontmatterValues(t, mustRead(t, ticketFile(home, id)))
 	if values["created_at"] != values["updated_at"] {
 		t.Fatalf("timestamps %q %q", values["created_at"], values["updated_at"])
 	}
-	if !stampPattern.MatchString(values["created_at"]) || !strings.HasSuffix(values["created_at"], "+00:00") || strings.Contains(values["created_at"], "Z") {
+	if !stampPattern.MatchString(values["created_at"]) || !strings.HasSuffix(values["created_at"], "Z") {
 		t.Fatalf("created_at = %q", values["created_at"])
 	}
 }
@@ -163,10 +174,11 @@ func TestNewMatchingCheckoutIsQuiet(t *testing.T) {
 	t.Chdir(checkout)
 	addJobforge(t, home)
 	stdout, stderr, code := runPK(t, home, "new", "jobforge", "Retry storm")
-	if code != 0 || stderr != "" || stdout != "jobforge-0001\n" {
+	if code != 0 || stderr != "" {
 		t.Fatalf("stdout %q exit %d\n%s", stdout, code, stderr)
 	}
-	data := mustRead(t, filepath.Join(home, "issues", "jobforge", "jobforge-0001.md"))
+	id := printedID(t, stdout, "retry-storm")
+	data := mustRead(t, ticketFile(home, id))
 	for _, absent := range []string{jobforgeURL, checkout, "branch:", "feat/not-stored"} {
 		if strings.Contains(string(data), absent) {
 			t.Fatalf("ticket contains %q\n%s", absent, data)
@@ -180,9 +192,10 @@ func TestNewWarnsWhenCheckoutHasNoRemotes(t *testing.T) {
 	t.Chdir(checkout)
 	addJobforge(t, home)
 	stdout, stderr, code := runPK(t, home, "new", "jobforge", "Retry storm")
-	if code != 0 || stdout != "jobforge-0001\n" {
+	if code != 0 {
 		t.Fatalf("stdout %q exit %d\n%s", stdout, code, stderr)
 	}
+	printedID(t, stdout, "retry-storm")
 	const want = "warning: checkout remotes do not match jobforge (git@github.com:org/jobforge.git)\n"
 	if stderr != want {
 		t.Fatalf("stderr = %q", stderr)
@@ -198,10 +211,11 @@ func TestNewStaysQuietWhenGitFails(t *testing.T) {
 	t.Chdir(dir)
 	addJobforge(t, home)
 	stdout, stderr, code := runPK(t, home, "new", "jobforge", "Retry storm")
-	if code != 0 || stderr != "" || stdout != "jobforge-0001\n" {
+	if code != 0 || stderr != "" {
 		t.Fatalf("stdout %q exit %d\n%s", stdout, code, stderr)
 	}
-	if _, err := os.Stat(filepath.Join(home, "issues", "jobforge", "jobforge-0001.md")); err != nil {
+	id := printedID(t, stdout, "retry-storm")
+	if _, err := os.Stat(ticketFile(home, id)); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -247,11 +261,7 @@ func TestNewHoldsLockForTheMutation(t *testing.T) {
 		t.Fatalf("new finished while lock held: exit %d\n%s\n%s", code, stdout, stderr)
 	case <-time.After(300 * time.Millisecond):
 	}
-	repos := readRepos(t, mustRead(t, filepath.Join(home, "repos.toml")))
-	if len(repos) != 1 || repos[0].NextID != 1 {
-		t.Fatalf("next_id changed while lock held: %+v", repos)
-	}
-	if _, err := os.Stat(filepath.Join(home, "issues", "jobforge", "jobforge-0001.md")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(home, "issues")); !os.IsNotExist(err) {
 		t.Fatal("ticket written while lock held")
 	}
 	release()
@@ -260,9 +270,10 @@ func TestNewHoldsLockForTheMutation(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("new did not finish after the lock was released")
 	}
-	if code != 0 || stderr != "" || stdout != "jobforge-0001\n" {
+	if code != 0 || stderr != "" {
 		t.Fatalf("stdout %q exit %d\n%s", stdout, code, stderr)
 	}
+	printedID(t, stdout, "retry-storm")
 }
 
 func initCheckout(t *testing.T, remotes map[string]string) string {

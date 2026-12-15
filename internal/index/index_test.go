@@ -153,19 +153,19 @@ func TestSyncOneSkipsUnchangedAndUpsertsChanged(t *testing.T) {
 	}
 	t.Cleanup(func() { store.Close() })
 
-	first := writeIssue(t, home, "jobforge", "jobforge-0001", "First")
-	writeIssue(t, home, "jobforge", "jobforge-0002", "Second")
-	if err := store.SyncRepo(home, "jobforge", "jobforge-0001"); err != nil {
+	first := writeIssue(t, home, "jobforge", "jobforge-00000001-ticket", "First")
+	writeIssue(t, home, "jobforge", "jobforge-00000002-ticket", "Second")
+	if err := store.SyncRepo(home, "jobforge", "jobforge-00000001-ticket"); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.SyncRepo(home, "jobforge", "jobforge-0002"); err != nil {
+	if err := store.SyncRepo(home, "jobforge", "jobforge-00000002-ticket"); err != nil {
 		t.Fatal(err)
 	}
-	if got := ticketTitle(t, store, "jobforge-0001"); got != "First" {
-		t.Fatalf("missing row title = %q", got)
+	if got := ticketTitle(t, store, "jobforge-00000001-ticket"); got != "First" {
+		t.Errorf("missing row title = %q", got)
 	}
-	if got := ticketTitle(t, store, "jobforge-0002"); got != "Second" {
-		t.Fatalf("second title = %q", got)
+	if got := ticketTitle(t, store, "jobforge-00000002-ticket"); got != "Second" {
+		t.Errorf("second title = %q", got)
 	}
 
 	info, err := os.Stat(first)
@@ -186,28 +186,28 @@ func TestSyncOneSkipsUnchangedAndUpsertsChanged(t *testing.T) {
 	if err := os.Chtimes(first, info.ModTime(), info.ModTime()); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.SyncRepo(home, "jobforge", "jobforge-0001"); err != nil {
+	if err := store.SyncRepo(home, "jobforge", "jobforge-00000001-ticket"); err != nil {
 		t.Fatal(err)
 	}
-	if got := ticketTitle(t, store, "jobforge-0001"); got != "First" {
-		t.Fatalf("unchanged title = %q", got)
+	if got := ticketTitle(t, store, "jobforge-00000001-ticket"); got != "First" {
+		t.Errorf("unchanged title = %q", got)
 	}
-	if got := ticketTitle(t, store, "jobforge-0002"); got != "Second" {
-		t.Fatalf("second title = %q", got)
+	if got := ticketTitle(t, store, "jobforge-00000002-ticket"); got != "Second" {
+		t.Errorf("second title = %q", got)
 	}
 
 	later := info.ModTime().Add(time.Second)
 	if err := os.Chtimes(first, later, later); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.SyncRepo(home, "jobforge", "jobforge-0001"); err != nil {
+	if err := store.SyncRepo(home, "jobforge", "jobforge-00000001-ticket"); err != nil {
 		t.Fatal(err)
 	}
-	if got := ticketTitle(t, store, "jobforge-0001"); got != "Later" {
-		t.Fatalf("changed title = %q", got)
+	if got := ticketTitle(t, store, "jobforge-00000001-ticket"); got != "Later" {
+		t.Errorf("changed title = %q", got)
 	}
-	if got := ticketTitle(t, store, "jobforge-0002"); got != "Second" {
-		t.Fatalf("second title = %q", got)
+	if got := ticketTitle(t, store, "jobforge-00000002-ticket"); got != "Second" {
+		t.Errorf("second title = %q", got)
 	}
 }
 
@@ -217,7 +217,7 @@ func writeIssue(t *testing.T, home, repo, id, title string) string {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	body := "---\nid: " + id + "\nrepo: " + repo + "\ntitle: " + title + "\nstatus: open\ncreated_at: 2026-12-10T12:20:00-05:00\nupdated_at: 2026-12-10T12:20:00-05:00\n---\n\nbody\n"
+	body := "---\nid: " + id + "\nrepo: " + repo + "\ntitle: " + title + "\nstatus: open\ncreated_at: 2026-12-10T12:20:00Z\nupdated_at: 2026-12-10T12:20:00Z\n---\n\nbody\n"
 	path := filepath.Join(dir, id+".md")
 	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 		t.Fatal(err)

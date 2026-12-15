@@ -2,13 +2,12 @@
 package registry
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"syscall"
-	"unicode"
 
 	"github.com/pelletier/go-toml/v2"
 
@@ -20,7 +19,6 @@ import (
 type Repo struct {
 	ID     string `toml:"id"`
 	GitURL string `toml:"git_url"`
-	NextID int    `toml:"next_id"`
 }
 
 type document struct {
@@ -82,7 +80,7 @@ func Add(home, id, gitURL string) (repo Repo, err error) {
 		repos[idIdx].GitURL = gitURL
 		repo = repos[idIdx]
 	} else {
-		repo = Repo{ID: id, GitURL: gitURL, NextID: 1}
+		repo = Repo{ID: id, GitURL: gitURL}
 		repos = append(repos, repo)
 	}
 	if err = save(path, repos); err != nil {
@@ -92,22 +90,15 @@ func Add(home, id, gitURL string) (repo Repo, err error) {
 }
 
 func validID(id string) bool {
-	if id == "" || strings.HasSuffix(id, "-") {
+	if id == "" {
 		return false
 	}
-	for i, r := range id {
-		if !isIDRune(r) {
-			return false
-		}
-		if i == 0 && !unicode.IsLetter(r) && !unicode.IsDigit(r) {
+	for _, r := range id {
+		if r < 'A' || (r > 'Z' && r < 'a') || r > 'z' {
 			return false
 		}
 	}
 	return true
-}
-
-func isIDRune(r rune) bool {
-	return r <= unicode.MaxASCII && (unicode.IsLetter(r) || unicode.IsDigit(r) || r == '.' || r == '_' || r == '-')
 }
 
 func load(path string) ([]Repo, error) {
@@ -119,7 +110,9 @@ func load(path string) ([]Repo, error) {
 		return nil, err
 	}
 	var doc document
-	if err := toml.Unmarshal(data, &doc); err != nil {
+	dec := toml.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&doc); err != nil {
 		return nil, pkerr.New(pkerr.Parse, fmt.Sprintf("repos.toml: %s", err.Error()))
 	}
 	seen := make(map[string]struct{}, len(doc.Repos))
@@ -142,10 +135,15 @@ func validateStored(repo Repo) error {
 	if _, err := giturl.ComparisonKey(repo.GitURL); err != nil {
 		return pkerr.New(pkerr.Parse, fmt.Sprintf("repos.toml: repo %q: %s", repo.ID, err.Error()))
 	}
-	if repo.NextID < 1 {
-		return pkerr.New(pkerr.Parse, fmt.Sprintf("repos.toml: repo %q: next_id must be at least 1", repo.ID))
-	}
 	return nil
+}
+
+// lockProbe, when non-nil, runs immediately before the exclusive flock.
+var lockProbe func()
+
+// SetLockProbe runs fn immediately before the exclusive flock. Nil is a no-op.
+func SetLockProbe(fn func()) {
+	lockProbe = fn
 }
 
 // Lock takes the exclusive parkway.lock for the whole mutation.
@@ -207,6 +205,9 @@ func openLock(home string) (*os.File, error) {
 	}
 	if err := f.Chmod(0o600); err != nil {
 		return nil, closeFile(f, err)
+	}
+	if lockProbe != nil {
+		lockProbe()
 	}
 	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
 		return nil, closeFile(f, err)

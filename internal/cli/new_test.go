@@ -19,7 +19,7 @@ const (
 	builtinBody = "## Context\n\n## Technical Details & Observations\n\n## Tracker Promotion Draft\n"
 )
 
-var stampPattern = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[+-][0-9]{2}:[0-9]{2}$`)
+var stampPattern = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$`)
 
 // TestPKNewHelper is re-exec'd as a child process. PARKWAY_HELPER=new runs one pk command and exits.
 func TestPKNewHelper(t *testing.T) {
@@ -122,10 +122,11 @@ func TestNewRejectsEmptyOrMultilineTitle(t *testing.T) {
 	}
 }
 
-func TestFailedTicketWriteConsumesSequence(t *testing.T) {
+func TestFailedTicketWriteLeavesNoTicket(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "parkway")
 	outsideCheckout(t)
 	addJobforge(t, home)
+	before := mustRead(t, filepath.Join(home, "repos.toml"))
 	if err := os.WriteFile(filepath.Join(home, "issues"), []byte("not a directory"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -138,56 +139,65 @@ func TestFailedTicketWriteConsumesSequence(t *testing.T) {
 	if env.Error == nil || env.Error.Code != "io" || env.Error.Message == "" {
 		t.Fatalf("error = %+v", env.Error)
 	}
-	repos := readRepos(t, mustRead(t, filepath.Join(home, "repos.toml")))
-	if len(repos) != 1 || repos[0].NextID != 2 || repos[0].GitURL != jobforgeURL {
-		t.Fatalf("next_id after failed write = %+v", repos)
+	if !bytes.Equal(before, mustRead(t, filepath.Join(home, "repos.toml"))) {
+		t.Fatal("repos.toml changed")
 	}
 
 	if err := os.Remove(filepath.Join(home, "issues")); err != nil {
 		t.Fatal(err)
 	}
 	stdout, stderr, code = runPK(t, home, "new", "jobforge", "After failure")
-	if code != 0 || stderr != "" || stdout != "jobforge-0002\n" {
+	if code != 0 || stderr != "" {
 		t.Fatalf("next = %q exit %d\n%s", stdout, code, stderr)
 	}
-	if _, err := os.Stat(filepath.Join(home, "issues", "jobforge", "jobforge-0001.md")); !os.IsNotExist(err) {
-		t.Fatalf("consumed id was written: %v", err)
-	}
-	if _, err := os.Stat(filepath.Join(home, "issues", "jobforge", "jobforge-0002.md")); err != nil {
+	id := printedID(t, stdout, "after-failure")
+	if _, err := os.Stat(ticketFile(home, id)); err != nil {
 		t.Fatal(err)
+	}
+	if _, path := soleTicket(t, home, "jobforge"); path != ticketFile(home, id) {
+		t.Fatalf("tickets = %s", path)
 	}
 }
 
-func TestNewSequenceIsNotReusedAfterDelete(t *testing.T) {
+func TestNewDoesNotReuseADeletedID(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "parkway")
 	outsideCheckout(t)
 	addJobforge(t, home)
 
-	first, stderr, code := runPK(t, home, "new", "jobforge", "Retry storm")
-	if code != 0 || stderr != "" || first != "jobforge-0001\n" {
-		t.Fatalf("first = %q exit %d\n%s", first, code, stderr)
+	firstOut, stderr, code := runPK(t, home, "new", "jobforge", "Retry storm")
+	if code != 0 || stderr != "" {
+		t.Fatalf("first exit %d\n%s", code, stderr)
 	}
-	second, stderr, code := runPK(t, home, "new", "jobforge", "Second")
-	if code != 0 || stderr != "" || second != "jobforge-0002\n" {
-		t.Fatalf("second = %q exit %d\n%s", second, code, stderr)
+	first := printedID(t, firstOut, "retry-storm")
+	secondOut, stderr, code := runPK(t, home, "new", "jobforge", "Second")
+	if code != 0 || stderr != "" {
+		t.Fatalf("second exit %d\n%s", code, stderr)
 	}
-	deleted := filepath.Join(home, "issues", "jobforge", "jobforge-0002.md")
+	second := printedID(t, secondOut, "second")
+	if first == second {
+		t.Fatalf("ids collided: %s", first)
+	}
+	deleted := ticketFile(home, second)
 	if err := os.Remove(deleted); err != nil {
 		t.Fatal(err)
 	}
-	third, stderr, code := runPK(t, home, "new", "jobforge", "Third")
-	if code != 0 || stderr != "" || third != "jobforge-0003\n" {
-		t.Fatalf("third = %q exit %d\n%s", third, code, stderr)
+	thirdOut, stderr, code := runPK(t, home, "new", "jobforge", "Third")
+	if code != 0 || stderr != "" {
+		t.Fatalf("third exit %d\n%s", code, stderr)
+	}
+	third := printedID(t, thirdOut, "third")
+	if third == first || third == second {
+		t.Fatalf("reused %s", third)
 	}
 	if _, err := os.Stat(deleted); !os.IsNotExist(err) {
 		t.Fatalf("deleted id was reused: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(home, "issues", "jobforge", "jobforge-0003.md")); err != nil {
+	if _, err := os.Stat(ticketFile(home, third)); err != nil {
 		t.Fatal(err)
 	}
 	repos := readRepos(t, mustRead(t, filepath.Join(home, "repos.toml")))
-	if len(repos) != 1 || repos[0].NextID != 4 {
-		t.Fatalf("next_id = %+v", repos)
+	if len(repos) != 1 || repos[0].GitURL != jobforgeURL {
+		t.Fatalf("repos = %+v", repos)
 	}
 }
 
@@ -206,11 +216,8 @@ func TestNewWritesOpenTicket(t *testing.T) {
 	if stderr != "" {
 		t.Fatalf("stderr = %q, want empty", stderr)
 	}
-	if stdout != "jobforge-0001\n" {
-		t.Fatalf("stdout = %q", stdout)
-	}
-
-	ticketPath := filepath.Join(home, "issues", "jobforge", "jobforge-0001.md")
+	id := printedID(t, stdout, "retry-storm")
+	ticketPath := ticketFile(home, id)
 	data := mustRead(t, ticketPath)
 	assertMode(t, ticketPath, 0o600)
 	assertMode(t, filepath.Join(home, "issues"), 0o700)
@@ -225,13 +232,13 @@ func TestNewWritesOpenTicket(t *testing.T) {
 		t.Fatalf("body = %q", body)
 	}
 	values := frontmatterValues(t, data)
-	if values["id"] != "jobforge-0001" || values["repo"] != "jobforge" || values["title"] != "Retry storm" || values["status"] != "open" {
+	if values["id"] != id || values["repo"] != "jobforge" || values["title"] != "Retry storm" || values["status"] != "open" {
 		t.Fatalf("frontmatter = %#v", values)
 	}
 	if values["created_at"] != values["updated_at"] {
 		t.Fatalf("timestamps differ: created %s updated %s", values["created_at"], values["updated_at"])
 	}
-	if !stampPattern.MatchString(values["created_at"]) || strings.Contains(values["created_at"], "Z") {
+	if !stampPattern.MatchString(values["created_at"]) || !strings.HasSuffix(values["created_at"], "Z") {
 		t.Fatalf("created_at = %q", values["created_at"])
 	}
 	for _, absent := range []string{"priority:", "tags:", "branch:", "external_id:", "external_url:"} {
@@ -251,16 +258,17 @@ func TestNewWritesOpenTicket(t *testing.T) {
 	}
 
 	repos := readRepos(t, mustRead(t, filepath.Join(home, "repos.toml")))
-	if len(repos) != 1 || repos[0].NextID != 2 || repos[0].GitURL != jobforgeURL {
+	if len(repos) != 1 || repos[0].GitURL != jobforgeURL {
 		t.Fatalf("repos = %+v", repos)
 	}
 	assertMode(t, filepath.Join(home, "index.sqlite"), 0o600)
 }
 
-func TestNewIndexFailureConsumesTheID(t *testing.T) {
+func TestNewIndexFailureKeepsTheFileAndNamesTheID(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "parkway")
 	outsideCheckout(t)
 	addJobforge(t, home)
+	before := mustRead(t, filepath.Join(home, "repos.toml"))
 	if err := os.Mkdir(filepath.Join(home, "index.sqlite"), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -269,17 +277,22 @@ func TestNewIndexFailureConsumesTheID(t *testing.T) {
 	if code != 1 || stdout != "" || stderr == "" {
 		t.Fatalf("stdout %q exit %d\n%s", stdout, code, stderr)
 	}
-	if _, err := os.Stat(filepath.Join(home, "issues", "jobforge", "jobforge-0001.md")); err != nil {
+	id, path := soleTicket(t, home, "jobforge")
+	if !strings.Contains(stderr, "ticket "+id) {
+		t.Fatalf("stderr = %q", stderr)
+	}
+	if _, err := os.Stat(path); err != nil {
 		t.Fatal(err)
 	}
-	if got := nextID(t, home, "jobforge"); got != 2 {
-		t.Fatalf("next_id = %d, want 2", got)
+	if !bytes.Equal(before, mustRead(t, filepath.Join(home, "repos.toml"))) {
+		t.Fatal("repos.toml changed")
 	}
 
 	t.Run("json", func(t *testing.T) {
 		home := filepath.Join(t.TempDir(), "parkway")
 		outsideCheckout(t)
 		addJobforge(t, home)
+		before := mustRead(t, filepath.Join(home, "repos.toml"))
 		if err := os.Mkdir(filepath.Join(home, "index.sqlite"), 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -288,14 +301,12 @@ func TestNewIndexFailureConsumesTheID(t *testing.T) {
 			t.Fatalf("exit %d\n%s\n%s", code, stdout, stderr)
 		}
 		env := decodeEnv(t, stdout)
-		if env.OK || env.Error == nil || env.Error.Code == "" {
+		id, _ := soleTicket(t, home, "jobforge")
+		if env.Error == nil || env.Error.Code != "io" || !strings.Contains(env.Error.Message, "ticket "+id) {
 			t.Fatalf("error = %+v", env.Error)
 		}
-		if _, err := os.Stat(filepath.Join(home, "issues", "jobforge", "jobforge-0001.md")); err != nil {
-			t.Fatal(err)
-		}
-		if got := nextID(t, home, "jobforge"); got != 2 {
-			t.Fatalf("next_id = %d, want 2", got)
+		if !bytes.Equal(before, mustRead(t, filepath.Join(home, "repos.toml"))) {
+			t.Fatal("repos.toml changed")
 		}
 	})
 }
@@ -305,10 +316,11 @@ func TestNewTrimsTitle(t *testing.T) {
 	outsideCheckout(t)
 	addJobforge(t, home)
 	stdout, stderr, code := runPK(t, home, "new", "jobforge", "  Retry storm  ")
-	if code != 0 || stderr != "" || stdout != "jobforge-0001\n" {
+	if code != 0 || stderr != "" {
 		t.Fatalf("stdout %q exit %d\n%s", stdout, code, stderr)
 	}
-	values := frontmatterValues(t, mustRead(t, filepath.Join(home, "issues", "jobforge", "jobforge-0001.md")))
+	id := printedID(t, stdout, "retry-storm")
+	values := frontmatterValues(t, mustRead(t, ticketFile(home, id)))
 	if values["title"] != "Retry storm" {
 		t.Fatalf("title = %q", values["title"])
 	}
@@ -338,8 +350,9 @@ func TestNewJSONShowObject(t *testing.T) {
 			if strings.Contains(stdout, `\u0026`) || strings.Contains(stdout, `\u003c`) {
 				t.Fatalf("json escaped html: %s", stdout)
 			}
-			assertShowObject(t, stdout, title)
-			data := mustRead(t, filepath.Join(home, "issues", "jobforge", "jobforge-0001.md"))
+			assertShowObject(t, stdout, title, "say-hello-now-there")
+			_, path := soleTicket(t, home, "jobforge")
+			data := mustRead(t, path)
 			var fm struct {
 				Title  string `yaml:"title"`
 				Status string `yaml:"status"`
@@ -354,52 +367,52 @@ func TestNewJSONShowObject(t *testing.T) {
 	}
 }
 
-func TestNewCanonicalIDBoundary(t *testing.T) {
+func TestNewFreezesTheSlug(t *testing.T) {
 	outsideCheckout(t)
-	t.Run("9999 then 10000", func(t *testing.T) {
-		home := filepath.Join(t.TempDir(), "parkway")
-		seedRepos(t, home, `[[repos]]
+	home := filepath.Join(t.TempDir(), "parkway")
+	seedRepos(t, home, `[[repos]]
 id = "jobforge"
 git_url = "git@github.com:org/jobforge.git"
-next_id = 9999
 `)
-		stdout, stderr, code := runPK(t, home, "new", "jobforge", "Retry storm")
-		if code != 0 || stderr != "" || stdout != "jobforge-9999\n" {
-			t.Fatalf("stdout %q exit %d\n%s", stdout, code, stderr)
-		}
-		if _, err := os.Stat(filepath.Join(home, "issues", "jobforge", "jobforge-9999.md")); err != nil {
-			t.Fatal(err)
-		}
-		stdout, stderr, code = runPK(t, home, "new", "jobforge", "Past four digits")
-		if code != 0 || stderr != "" || stdout != "jobforge-10000\n" {
-			t.Fatalf("stdout %q exit %d\n%s", stdout, code, stderr)
-		}
-		path := filepath.Join(home, "issues", "jobforge", "jobforge-10000.md")
-		values := frontmatterValues(t, mustRead(t, path))
-		if values["id"] != "jobforge-10000" || values["status"] != "open" {
-			t.Fatalf("frontmatter = %#v", values)
-		}
-		repos := readRepos(t, mustRead(t, filepath.Join(home, "repos.toml")))
-		if len(repos) != 1 || repos[0].NextID != 10001 {
-			t.Fatalf("next_id = %+v", repos)
-		}
-	})
+	before := mustRead(t, filepath.Join(home, "repos.toml"))
+	stdout, stderr, code := runPK(t, home, "new", "jobforge", "Retry storm")
+	if code != 0 || stderr != "" {
+		t.Fatalf("stdout %q exit %d\n%s", stdout, code, stderr)
+	}
+	first := printedID(t, stdout, "retry-storm")
+	stdout, stderr, code = runPK(t, home, "new", "jobforge", "Past four digits")
+	if code != 0 || stderr != "" {
+		t.Fatalf("stdout %q exit %d\n%s", stdout, code, stderr)
+	}
+	second := printedID(t, stdout, "past-four-digits")
+	if first == second {
+		t.Fatalf("ids collided: %s", first)
+	}
+	values := frontmatterValues(t, mustRead(t, ticketFile(home, second)))
+	if values["id"] != second || values["status"] != "open" {
+		t.Fatalf("frontmatter = %#v", values)
+	}
+	if !bytes.Equal(before, mustRead(t, filepath.Join(home, "repos.toml"))) {
+		t.Fatal("repos.toml changed")
+	}
 
 	t.Run("hyphenated repo", func(t *testing.T) {
 		home := filepath.Join(t.TempDir(), "parkway")
-		seedRepos(t, home, `[[repos]]
+		const body = `[[repos]]
 id = "job-forge"
 git_url = "git@github.com:org/job-forge.git"
-next_id = 10000
-`)
-		stdout, stderr, code := runPK(t, home, "new", "job-forge", "Hyphen")
-		if code != 0 || stderr != "" || stdout != "job-forge-10000\n" {
-			t.Fatalf("stdout %q exit %d\n%s", stdout, code, stderr)
+`
+		seedRepos(t, home, body)
+		stdout, stderr, code := runPK(t, home, "--json", "new", "job-forge", "Hyphen")
+		if code != 1 || stderr != "" {
+			t.Fatalf("exit %d\n%s\n%s", code, stdout, stderr)
 		}
-		path := filepath.Join(home, "issues", "job-forge", "job-forge-10000.md")
-		values := frontmatterValues(t, mustRead(t, path))
-		if values["id"] != "job-forge-10000" || values["repo"] != "job-forge" {
-			t.Fatalf("frontmatter = %#v", values)
+		env := decodeEnv(t, stdout)
+		if env.Error == nil || env.Error.Code != "parse" || !strings.Contains(env.Error.Message, "job-forge") {
+			t.Fatalf("error = %+v", env.Error)
+		}
+		if _, err := os.Stat(filepath.Join(home, "issues")); !os.IsNotExist(err) {
+			t.Fatalf("issues created: %v", err)
 		}
 	})
 }
@@ -449,17 +462,18 @@ func TestNewLeavesOtherReposAlone(t *testing.T) {
 		t.Fatalf("other: %d\n%s", code, stderr)
 	}
 	stdout, stderr, code := runPK(t, home, "new", "jobforge", "Retry storm")
-	if code != 0 || stderr != "" || stdout != "jobforge-0001\n" {
+	if code != 0 || stderr != "" {
 		t.Fatalf("stdout %q exit %d\n%s", stdout, code, stderr)
 	}
+	printedID(t, stdout, "retry-storm")
 	repos := readRepos(t, mustRead(t, filepath.Join(home, "repos.toml")))
 	if len(repos) != 2 {
 		t.Fatalf("repos = %+v", repos)
 	}
-	if repos[0].ID != "jobforge" || repos[0].GitURL != jobforgeURL || repos[0].NextID != 2 {
+	if repos[0].ID != "jobforge" || repos[0].GitURL != jobforgeURL {
 		t.Fatalf("jobforge = %+v", repos[0])
 	}
-	if repos[1].ID != "other" || repos[1].GitURL != otherURL || repos[1].NextID != 1 {
+	if repos[1].ID != "other" || repos[1].GitURL != otherURL {
 		t.Fatalf("other = %+v", repos[1])
 	}
 }
@@ -497,7 +511,8 @@ func TestNewUsesExistingTemplate(t *testing.T) {
 	if env.Data.Ticket.Body != custom {
 		t.Fatalf("body = %q", env.Data.Ticket.Body)
 	}
-	_, body := splitFrontmatter(t, mustRead(t, filepath.Join(home, "issues", "jobforge", "jobforge-0001.md")))
+	_, written := soleTicket(t, home, "jobforge")
+	_, body := splitFrontmatter(t, mustRead(t, written))
 	if body != "\n"+custom {
 		t.Fatalf("file body = %q", body)
 	}
@@ -605,7 +620,7 @@ func frontmatterBytes(t *testing.T, data []byte) []byte {
 	return []byte(rest[:end])
 }
 
-func assertShowObject(t *testing.T, stdout, title string) {
+func assertShowObject(t *testing.T, stdout, title, slug string) {
 	t.Helper()
 	var top map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(stdout), &top); err != nil {
@@ -642,16 +657,16 @@ func assertShowObject(t *testing.T, stdout, title string) {
 		t.Fatalf("envelope ok=%v warnings=%#v", env.OK, env.Warnings)
 	}
 	ticket := env.Data.Ticket
-	if ticket.ID != "jobforge-0001" || ticket.Repo != "jobforge" || ticket.Title != title || ticket.Status != "open" {
+	if !strings.HasSuffix(ticket.ID, "-"+slug) || ticket.Repo != "jobforge" || ticket.Title != title || ticket.Status != "open" {
 		t.Fatalf("ticket = %+v", ticket)
 	}
 	if ticket.Priority != nil || ticket.Branch != nil || ticket.ExternalID != nil || ticket.ExternalURL != nil {
 		t.Fatalf("optional fields set: %+v", ticket)
 	}
-	if len(ticket.Tags) != 0 || ticket.Body != builtinBody || ticket.Path != "issues/jobforge/jobforge-0001.md" {
+	if len(ticket.Tags) != 0 || ticket.Body != builtinBody || ticket.Path != "issues/jobforge/"+ticket.ID+".md" {
 		t.Fatalf("ticket = %+v", ticket)
 	}
-	if ticket.CreatedAt != ticket.UpdatedAt || !stampPattern.MatchString(ticket.CreatedAt) || strings.Contains(ticket.CreatedAt, "Z") {
+	if ticket.CreatedAt != ticket.UpdatedAt || !stampPattern.MatchString(ticket.CreatedAt) || !strings.HasSuffix(ticket.CreatedAt, "Z") {
 		t.Fatalf("timestamps %q %q", ticket.CreatedAt, ticket.UpdatedAt)
 	}
 	var raw struct {
