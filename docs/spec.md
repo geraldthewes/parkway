@@ -115,7 +115,7 @@ A duplicate `id` inside `repos.toml` is a `parse` error.
 
 A **Ticket id** is `{repo}-{suffix}-{slug}`. The first hyphen is the **Repo** boundary, because a **Repo** id contains no hyphen. `jobforge-k7m2qx4p-retry-storm` is **Repo** `jobforge`, **Suffix** `k7m2qx4p`, **Slug** `retry-storm`.
 
-The **Suffix** is 8 characters from Crockford base32 (`0-9` and `a-z` without `i`, `l`, `o`, `u`), drawn from `crypto/rand`. If that id is already in the op log, or that file already exists, mint another suffix. Eight failures is an error.
+The **Suffix** is 8 characters from Crockford base32 (`0-9` and `a-z` without `i`, `l`, `o`, `u`), drawn from `crypto/rand`. If that id is already in the **Op log**, or that file already exists, mint another suffix. Eight failures is an error.
 
 The **Slug** is taken from the title at creation: NFKD, drop combining marks, drop apostrophes, lowercase, turn other non-alphanumeric runs into one hyphen, trim hyphens, and cut to 48 characters on a hyphen when the cut lands inside a word. An empty slug is `ticket`. `pk update --title` does not change the id or the file name.
 
@@ -125,16 +125,16 @@ The file path is `issues/<repo>/<id>.md`.
 
 Allocation, under the lock:
 
-1. Mint a suffix whose id is not already in the op log and whose file does not exist.
-2. Append the create op and sync `ops.jsonl`.
+1. Mint a suffix whose id is not already in the **Op log** and whose file does not exist.
+2. Append the create **Op** and sync `ops.jsonl`.
 3. Write the **Ticket** file.
 4. Update the index.
 
-`repos.toml` does not change. If the append fails, no **Ticket** remains. If the op is durable and the file or index projection fails, the command exits `1`, the op stays, and the error names the **Ticket id**.
+`repos.toml` does not change. If the append fails, no **Ticket** remains. If the **Op** is durable and the file or index projection fails, the command exits `1`, the **Op** stays, and the error names the **Ticket id**.
 
 Deleting a file by hand does not drop the **Ticket** and does not free its id. The next `pk new` mints a new suffix.
 
-Letter-only **Repo** ids and the frozen slug are [ADR 0001](adr/0001-letter-repo-ids-and-frozen-slugs.md). The op log is the **Ticket** record ([ADR 0002](adr/0002-op-log-is-the-record.md)).
+Letter-only **Repo** ids and the frozen slug are [ADR 0001](adr/0001-letter-repo-ids-and-frozen-slugs.md). The **Op log** is the **Ticket** record ([ADR 0002](adr/0002-op-log-is-the-record.md)).
 
 ## Ticket file
 
@@ -175,10 +175,10 @@ Omit `priority`, `tags`, `branch`, `external_id`, and `external_url` when they a
 | `tags` | Case-sensitive set. No empty tag. No newlines |
 | `branch` | The work branch name, once the person or the agent has created it. No newline. Parkway does not check that the name exists in git |
 | `external_id`, `external_url` | Opaque strings. No format check |
-| `created_at` | The create op's time. UTC, second precision, written as RFC3339 with a `Z` suffix |
-| `updated_at` | The latest op's time, same timestamp format |
+| `created_at` | The create **Op**'s time. UTC, second precision, written as RFC3339 with a `Z` suffix |
+| `updated_at` | The latest **Op**'s time, same timestamp format |
 
-Times in the op log are written with a `Z` suffix. On read, `Z` and `+00:00` are the same instant. Any other offset is a `parse` error. The projected file writes the stamp stored on the op. Files already written with a non-UTC offset are not migrated and must be edited by hand. `+00:00` stays valid on read. A read does not rewrite a file only to turn `+00:00` into `Z`.
+Times in the **Op log** are written with a `Z` suffix. On read, `Z` and `+00:00` are the same instant. Any other offset is a `parse` error. The projected file writes the stamp stored on the **Op**. Files already written with a non-UTC offset are not migrated and must be edited by hand. `+00:00` stays valid on read. A read does not rewrite a file only to turn `+00:00` into `Z`.
 
 The body is freeform Markdown. `templates/default.md` is body text only. `pk new` copies it into the new file. If the template is missing, Parkway writes this built-in text there and uses it:
 
@@ -192,7 +192,7 @@ The body is freeform Markdown. `templates/default.md` is body text only. `pk new
 
 Later edits may delete or rename those headings. Parkway does not validate the body.
 
-The **Ticket** file is a projection of the op log. Readers do not parse it. `pk show` and `pk reindex` overwrite a hand edit. A file under `issues/` that the log does not produce is a `parse` error on `pk reindex`, and that command names the path. `pk list`, `pk search`, `pk show`, `pk update`, and `pk promote` do not turn that file into a **Ticket**.
+The **Ticket** file is a projection of the **Op log**. Readers do not parse it. `pk show` and `pk reindex` overwrite a hand edit. A file under `issues/` that the log does not produce is a `parse` error on `pk reindex`, and that command names the path. `pk list`, `pk search`, `pk show`, `pk update`, and `pk promote` do not turn that file into a **Ticket**.
 
 ## Status
 
@@ -215,15 +215,15 @@ Commands that write take an exclusive advisory lock on `$PARKWAY_HOME/parkway.lo
 
 Readers do not take the lock. A trailing partial line in `ops.jsonl`, one with no newline, is ignored. A reader may project a **Ticket** it read before a concurrent append. The next `pk show` or `pk reindex` rewrites the file from the log.
 
-An update that leaves every field unchanged appends nothing and does not rewrite the file. `updated_at` stays at the latest op's time.
+An update that leaves every field unchanged appends nothing and does not rewrite the file. `updated_at` stays at the latest **Op**'s time.
 
 ## Op log
 
-`ops.jsonl` is the op log. Each line is one JSON object and ends with a newline.
+`ops.jsonl` is the **Op log**. Each line is one JSON object and ends with a newline.
 
 Every object has `v`, `op_id`, `at`, `actor`, `repo`, `id`, and `op`. `v` is `1`. `op_id` and `actor` are ULIDs. `at` is the timestamp format above. `id` is a **Ticket id** and `repo` is that id's **Repo**. `op` is `create` or `update`. An unknown field is a `parse` error.
 
-A create op also has `title`, `body`, and `status`, and `changes` is absent or empty. `title` is a non-empty single line. `status` is one of the four stored statuses. An update op has a non-empty `changes` array and does not include `title`, `body`, or `status`. Each change has `field` and `value` only. `field` is `title`, `status`, `priority`, `add_tag`, `remove_tag`, `branch`, `external_id`, `external_url`, or `append` (the `pk update` flag name, with a hyphen written as an underscore). The value follows that flag's rule.
+A create **Op** also has `title`, `body`, and `status`, and `changes` is absent or empty. `title` is a non-empty single line. `status` is one of the four stored statuses. An update **Op** has a non-empty `changes` array and does not include `title`, `body`, or `status`. Each change has `field` and `value` only. `field` is `title`, `status`, `priority`, `add_tag`, `remove_tag`, `branch`, `external_id`, `external_url`, or `append` (the `pk update` flag name, with a hyphen written as an underscore). The value follows that flag's rule.
 
 ```json
 {"v": 1, "op_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV", "at": "2026-12-10T17:20:00Z", "actor": "01ARZ3NDEKTSV4RRFFQ69G5FAW", "repo": "jobforge", "id": "jobforge-k7m2qx4p-retry-storm", "op": "create", "title": "Retry storm", "body": "## Context\n", "status": "open"}
@@ -233,7 +233,7 @@ A create op also has `title`, `body`, and `status`, and `changes` is absent or e
 {"v": 1, "op_id": "01ARZ3NDEKTSV4RRFFQ69G5FAX", "at": "2026-12-10T18:20:00Z", "actor": "01ARZ3NDEKTSV4RRFFQ69G5FAW", "repo": "jobforge", "id": "jobforge-k7m2qx4p-retry-storm", "op": "update", "changes": [{"field": "status", "value": "in-progress"}]}
 ```
 
-Replay applies complete lines in order. A create op adds the **Ticket** and sets `created_at` and `updated_at` to `at`. A second create for that id is a `parse` error. An update op applies each change in order and sets `updated_at` to `at`. An update whose id has no create is a `parse` error.
+Replay applies complete lines in order. A create **Op** adds the **Ticket** and sets `created_at` and `updated_at` to `at`. A second create for that id is a `parse` error. An update **Op** applies each change in order and sets `updated_at` to `at`. An update whose id has no create is a `parse` error.
 
 A trailing line with no newline is ignored. When the file has no newline, replay yields no **Tickets**. Any other bad line is a `parse` error that names `ops.jsonl` and the line number, and replay stops. An empty line, JSON that is not one object, an unknown field, and a line that breaks the rules above are that error. The line is not skipped. A rebuild that stops there does not replace the index.
 
@@ -316,7 +316,7 @@ Lists every **Repo**, ordered by id, byte order, case-sensitive. Each line is:
 jobforge	git@github.com:org/jobforge.git	open=2	in_progress=1
 ```
 
-Counts come from the op log. A hand edit of a **Ticket** file does not change them. Zero **Repos** prints no lines and exits `0`.
+Counts come from the **Op log**. A hand edit of a **Ticket** file does not change them. Zero **Repos** prints no lines and exits `0`.
 
 JSON `data`:
 
@@ -406,7 +406,7 @@ Flags apply left to right. An omitted flag leaves the field alone. A present fla
 
 `--append` joins with a blank line when the body is non-empty: trim trailing whitespace on the existing body, write `\n\n`, then the chunk. The chunk is stored as given. The body text is kept when the flag is omitted. The file is re-projected from the log.
 
-`pk update` applies to the log and ignores a hand-edited file. One op records the flags in order. The file projection is one atomic replace. JSON `data` is the show object.
+`pk update` applies to the log and ignores a hand-edited file. One **Op** records the flags in order. The file projection is one atomic replace. JSON `data` is the show object.
 
 ### `pk search <query>`
 
@@ -436,7 +436,7 @@ Human stdout is the same fields as `key: value` lines, null shown as `~`, a blan
 
 ### `pk reindex`
 
-Replays `ops.jsonl`, rebuilds `index.sqlite`, and rewrites each **Ticket** file. It does not change `repos.toml` and does not warn. A directory under `issues/` that is not a registered **Repo** is a `parse` error. A file whose name is not a **Ticket id**, or a file the log does not produce, is a `parse` error. The command names the path. A failed rebuild does not replace the index and does not turn a stray file into an op. A logged **Ticket** whose file was deleted is rewritten.
+Replays `ops.jsonl`, rebuilds `index.sqlite`, and rewrites each **Ticket** file. It does not change `repos.toml` and does not warn. A directory under `issues/` that is not a registered **Repo** is a `parse` error. A file whose name is not a **Ticket id**, or a file the log does not produce, is a `parse` error. The command names the path. A failed rebuild does not replace the index and does not turn a stray file into an **Op**. A logged **Ticket** whose file was deleted is rewritten.
 
 JSON `data`: `{"tickets": <n>, "repos": <n>}`.
 
@@ -476,6 +476,6 @@ Each row is a test.
 | 20 | After `pk update --external-id JF-123 --external-url https://example.invalid/JF-123`, status is unchanged and a second `pk promote` includes that id |
 | 21 | Commands require the full id. `jobforge-1` and `jobforge-0001` are invalid. `pk update --title` does not change the id or the file name |
 | 22 | A **Repo** id is letters only. `job-forge` is rejected. `JF` and `jf` remain distinct |
-| 23 | `pk reindex` replays the op log and rewrites **Ticket** files. It does not change `repos.toml` and does not warn. A file the log does not produce, or whose name is not a **Ticket id**, is a `parse` error and does not replace the index |
+| 23 | `pk reindex` replays the **Op log** and rewrites **Ticket** files. It does not change `repos.toml` and does not warn. A file the log does not produce, or whose name is not a **Ticket id**, is a `parse` error and does not replace the index |
 | 24 | A file under `issues/` that the log does not produce is a `parse` error on `pk reindex` and names the path |
 | 25 | `--json` success and failure use the envelopes in this spec. A remote mismatch is exit `0` with a warning on stderr and in `warnings` |
