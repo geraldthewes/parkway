@@ -213,7 +213,7 @@ Any status may be set from any other. Setting `external_id` does not change stat
 
 ## Writes
 
-Commands that write take an exclusive advisory lock on `$PARKWAY_HOME/parkway.lock` for the append and both projections. `ops.jsonl` is appended and synced. The **Ticket** file and `repos.toml` are written to a temporary file in the same directory, synced, and renamed over the target.
+A **Ticket** write takes an exclusive advisory lock on `$PARKWAY_HOME/parkway.lock` for the append and both projections. `ops.jsonl` is appended and synced. The **Ticket** file is written to a temporary file in the same directory, synced, and renamed over the target. `pk repo add` takes that lock for the `repos.toml` temp-file replace and does not append an **Op**.
 
 Readers do not take the lock. A trailing partial line in `ops.jsonl`, one with no newline, is ignored. A reader may project a **Ticket** it read before a concurrent append. The next `pk show` or `pk reindex` rewrites the file from the log.
 
