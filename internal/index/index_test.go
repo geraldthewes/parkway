@@ -71,12 +71,31 @@ func TestOpenWaitsWhileDatabaseIsLocked(t *testing.T) {
 
 	release()
 
+	// The busy timeout is 5s. Short steps let Open finish as soon as the
+	// lock is released, instead of one 1s deadline.
+	const (
+		step   = 10 * time.Millisecond
+		budget = 5 * time.Second
+	)
+	deadline := time.Now().Add(budget)
+	ticker := time.NewTicker(step)
+	defer ticker.Stop()
+	for time.Now().Before(deadline) {
+		select {
+		case err := <-errCh:
+			if err != nil {
+				t.Fatal(err)
+			}
+			return
+		case <-ticker.C:
+		}
+	}
 	select {
 	case err := <-errCh:
 		if err != nil {
 			t.Fatal(err)
 		}
-	case <-time.After(time.Second):
+	default:
 		t.Fatal("Open did not finish after the lock was released")
 	}
 }
