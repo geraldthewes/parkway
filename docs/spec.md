@@ -217,6 +217,26 @@ Readers do not take the lock. A trailing partial line in `ops.jsonl`, one with n
 
 An update that leaves every field unchanged appends nothing and does not rewrite the file. `updated_at` stays at the latest op's time.
 
+## Op log
+
+`ops.jsonl` is the op log. Each line is one JSON object and ends with a newline.
+
+Every object has `v`, `op_id`, `at`, `actor`, `repo`, `id`, and `op`. `v` is `1`. `op_id` and `actor` are ULIDs. `at` is the timestamp format above. `id` is a **Ticket id** and `repo` is that id's **Repo**. `op` is `create` or `update`. An unknown field is a `parse` error.
+
+A create op also has `title`, `body`, and `status`, and `changes` is absent or empty. `title` is a non-empty single line. `status` is one of the four stored statuses. An update op has a non-empty `changes` array and does not include `title`, `body`, or `status`. Each change has `field` and `value` only. `field` is `title`, `status`, `priority`, `add_tag`, `remove_tag`, `branch`, `external_id`, `external_url`, or `append` (the `pk update` flag name, with a hyphen written as an underscore). The value follows that flag's rule.
+
+```json
+{"v": 1, "op_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV", "at": "2026-12-10T17:20:00Z", "actor": "01ARZ3NDEKTSV4RRFFQ69G5FAW", "repo": "jobforge", "id": "jobforge-k7m2qx4p-retry-storm", "op": "create", "title": "Retry storm", "body": "## Context\n", "status": "open"}
+```
+
+```json
+{"v": 1, "op_id": "01ARZ3NDEKTSV4RRFFQ69G5FAX", "at": "2026-12-10T18:20:00Z", "actor": "01ARZ3NDEKTSV4RRFFQ69G5FAW", "repo": "jobforge", "id": "jobforge-k7m2qx4p-retry-storm", "op": "update", "changes": [{"field": "status", "value": "in-progress"}]}
+```
+
+Replay applies complete lines in order. A create op adds the **Ticket** and sets `created_at` and `updated_at` to `at`. A second create for that id is a `parse` error. An update op applies each change in order and sets `updated_at` to `at`. An update whose id has no create is a `parse` error.
+
+A trailing line with no newline is ignored. When the file has no newline, replay yields no **Tickets**. Any other bad line is a `parse` error that names `ops.jsonl` and the line number, and replay stops. An empty line, JSON that is not one object, an unknown field, and a line that breaks the rules above are that error. The line is not skipped. A rebuild that stops there does not replace the index.
+
 ## Index
 
 `index.sqlite` is a cache. `ops.jsonl` is the **Ticket** record. `repos.toml` remains the **Repo** record.
