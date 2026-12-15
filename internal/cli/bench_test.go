@@ -2,9 +2,6 @@ package cli_test
 
 import (
 	"bytes"
-	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -21,7 +18,7 @@ func fixedID(repo string, n int) string {
 	return repo + "-" + string(buf[:]) + "-ticket"
 }
 
-// BenchmarkListShowUpdateSearch builds 5,000 Tickets and runs pk list,
+// BenchmarkListShowUpdateSearch appends 5,000 create ops and runs pk list,
 // pk show, pk update, and pk search. Wall-clock time is not a pass/fail check.
 // go test does not run benchmarks.
 func BenchmarkListShowUpdateSearch(b *testing.B) {
@@ -41,10 +38,6 @@ func BenchmarkListShowUpdateSearch(b *testing.B) {
 	if out := run("repo", "add", "jobforge", "--git-url", jobforgeURL); out != "jobforge\t"+jobforgeURL+"\n" {
 		b.Fatalf("repo add: %s", out)
 	}
-	dir := filepath.Join(home, "issues", "jobforge")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		b.Fatal(err)
-	}
 	const when = "2026-12-10T12:20:00Z"
 	first := fixedID("jobforge", 1)
 	last := fixedID("jobforge", 5000)
@@ -54,10 +47,10 @@ func BenchmarkListShowUpdateSearch(b *testing.B) {
 		if n == 1 {
 			title = "Retry storm"
 		}
-		body := fmt.Sprintf("---\nid: %s\nrepo: jobforge\ntitle: %s\nstatus: open\ncreated_at: %s\nupdated_at: %s\n---\n\nnote\n", id, title, when, when)
-		if err := os.WriteFile(filepath.Join(dir, id+".md"), []byte(body), 0o600); err != nil {
-			b.Fatal(err)
-		}
+		recordFixture(b, home, ticketDoc{
+			ID: id, Repo: "jobforge", Title: title, Status: "open",
+			CreatedAt: when, UpdatedAt: when, Body: "note\n",
+		})
 	}
 	run("list", "jobforge")
 	b.ResetTimer()
