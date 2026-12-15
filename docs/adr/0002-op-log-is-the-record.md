@@ -14,7 +14,7 @@ An op is `create` (`pk new`) or `update` (one op per `pk update` that changes a 
 
 `pk show` returns the projected file bytes. `pk reindex` replays the log and rewrites the index and the Ticket files. A hand edit is overwritten on `pk show` or `pk reindex` and does not change the Ticket. A file under `issues/` that the log does not produce is a parse error. Reindex does not turn that file into an op and does not swap in a partial index.
 
-After the op is durable (append and fsync), a failed file or index projection exits 1, keeps the op, and names the Ticket id. The next `pk list`, `pk search`, `pk show`, `pk update`, or `pk reindex` rebuilds a stale index from the log before answering. `pk show` and `pk reindex` also rewrite the Ticket file. `pk list`, `pk search`, `pk update`, and `pk promote` do not rewrite files. `pk update` applies to the log, ignoring hand edits.
+After the op is durable (append and fsync), a failed file or index projection exits 1, keeps the op, and names the Ticket id. The next `pk list`, `pk search`, `pk show`, `pk update`, `pk promote`, `pk repo list`, or `pk reindex` rebuilds a stale index from the log before answering. `pk show` and `pk reindex` also rewrite the Ticket file. `pk list`, `pk search`, `pk update`, and `pk promote` do not rewrite files. `pk update` applies to the log, ignoring hand edits.
 
 Readers do not take the lock. A trailing partial log line with no newline is ignored. Per-field last-write-wins, hybrid logical clocks, `pk sync`, and `pk serve` wait.
 
