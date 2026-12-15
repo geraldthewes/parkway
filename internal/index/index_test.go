@@ -162,10 +162,10 @@ func TestSyncOneSkipsUnchangedAndUpsertsChanged(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got := ticketTitle(t, store, "jobforge-00000001-ticket"); got != "First" {
-		t.Fatalf("missing row title = %q", got)
+		t.Errorf("missing row title = %q", got)
 	}
 	if got := ticketTitle(t, store, "jobforge-00000002-ticket"); got != "Second" {
-		t.Fatalf("second title = %q", got)
+		t.Errorf("second title = %q", got)
 	}
 
 	info, err := os.Stat(first)
@@ -190,10 +190,10 @@ func TestSyncOneSkipsUnchangedAndUpsertsChanged(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got := ticketTitle(t, store, "jobforge-00000001-ticket"); got != "First" {
-		t.Fatalf("unchanged title = %q", got)
+		t.Errorf("unchanged title = %q", got)
 	}
 	if got := ticketTitle(t, store, "jobforge-00000002-ticket"); got != "Second" {
-		t.Fatalf("second title = %q", got)
+		t.Errorf("second title = %q", got)
 	}
 
 	later := info.ModTime().Add(time.Second)
@@ -204,10 +204,10 @@ func TestSyncOneSkipsUnchangedAndUpsertsChanged(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got := ticketTitle(t, store, "jobforge-00000001-ticket"); got != "Later" {
-		t.Fatalf("changed title = %q", got)
+		t.Errorf("changed title = %q", got)
 	}
 	if got := ticketTitle(t, store, "jobforge-00000002-ticket"); got != "Second" {
-		t.Fatalf("second title = %q", got)
+		t.Errorf("second title = %q", got)
 	}
 }
 
