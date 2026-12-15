@@ -293,6 +293,7 @@ func TestNewIndexFailureKeepsTheFileAndNamesTheID(t *testing.T) {
 	if !strings.Contains(stderr, "ticket "+id) {
 		t.Fatalf("stderr = %q", stderr)
 	}
+	assertOneCreateOp(t, home, id)
 	if _, err := os.Stat(path); err != nil {
 		t.Fatal(err)
 	}
@@ -317,10 +318,34 @@ func TestNewIndexFailureKeepsTheFileAndNamesTheID(t *testing.T) {
 		if env.Error == nil || env.Error.Code != "io" || !strings.Contains(env.Error.Message, "ticket "+id) {
 			t.Fatalf("error = %+v", env.Error)
 		}
+		assertOneCreateOp(t, home, id)
 		if !bytes.Equal(before, mustRead(t, filepath.Join(home, "repos.toml"))) {
 			t.Fatal("repos.toml changed")
 		}
 	})
+}
+
+func assertOneCreateOp(t *testing.T, home, id string) {
+	t.Helper()
+	text := string(mustRead(t, filepath.Join(home, "ops.jsonl")))
+	var creates int
+	for _, line := range strings.Split(strings.TrimRight(text, "\n"), "\n") {
+		var op struct {
+			Kind string `json:"op"`
+			ID   string `json:"id"`
+		}
+		if err := json.Unmarshal([]byte(line), &op); err != nil {
+			t.Fatalf("op %q: %v", line, err)
+		}
+		if op.Kind == "create" && op.ID == id {
+			creates++
+			continue
+		}
+		t.Errorf("op = %s %s, want one create for %s", op.Kind, op.ID, id)
+	}
+	if creates != 1 {
+		t.Errorf("create ops = %d, want 1\n%s", creates, text)
+	}
 }
 
 func TestNewTrimsTitle(t *testing.T) {
