@@ -20,6 +20,18 @@ func TestParseIDSplitsAtTheFirstHyphen(t *testing.T) {
 	}
 }
 
+func TestParseIDAccepts48CharacterSlug(t *testing.T) {
+	slug := strings.Repeat("a", 48)
+	id := "jobforge-k7m2qx4p-" + slug
+	repo, suffix, got, err := ticket.ParseID(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if repo != "jobforge" || suffix != "k7m2qx4p" || got != slug {
+		t.Fatalf("ParseID(%q) = %s %s %s, want jobforge k7m2qx4p %s", id, repo, suffix, got, slug)
+	}
+}
+
 func TestParseIDAcceptsSingleCharacterSlug(t *testing.T) {
 	const id = "jobforge-k7m2qx4p-a"
 	repo, suffix, slug, err := ticket.ParseID(id)
@@ -84,6 +96,9 @@ func TestSlugSpelling(t *testing.T) {
 		{title: "???", want: "ticket"},
 		{title: "C++", want: "c"},
 		{title: "alpha beta gamma delta epsilon zeta eta theta iota", want: "alpha-beta-gamma-delta-epsilon-zeta-eta-theta"},
+		{title: strings.Repeat("a", 48), want: strings.Repeat("a", 48)},
+		{title: strings.Repeat("b", 49), want: strings.Repeat("b", 48)},
+		{title: "ab " + strings.Repeat("a", 44) + " zzz", want: "ab-" + strings.Repeat("a", 44)},
 	}
 	for _, tc := range cases {
 		t.Run(tc.title, func(t *testing.T) {
