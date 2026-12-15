@@ -656,6 +656,10 @@ func TestUpdateIndexFailureLeavesTheWrittenFile(t *testing.T) {
 	if code != 1 || stdout != "" || stderr == "" {
 		t.Fatalf("stdout %q exit %d\n%s", stdout, code, stderr)
 	}
+	if !strings.Contains(stderr, "jobforge-00000001-ticket") {
+		t.Errorf("stderr = %q, want jobforge-00000001-ticket", stderr)
+	}
+	assertCreateAndUpdateOps(t, home, "jobforge-00000001-ticket")
 	values := frontmatterValues(t, mustRead(t, path))
 	if values["status"] != "closed" || values["title"] != "Retry storm" {
 		t.Fatalf("frontmatter = %#v", values)
@@ -679,11 +683,44 @@ func TestUpdateIndexFailureLeavesTheWrittenFile(t *testing.T) {
 		if env.OK || env.Error == nil || env.Error.Code == "" {
 			t.Fatalf("error = %+v", env.Error)
 		}
+		if !strings.Contains(env.Error.Message, "jobforge-00000001-ticket") {
+			t.Errorf("error = %+v, want jobforge-00000001-ticket", env.Error)
+		}
+		assertCreateAndUpdateOps(t, home, "jobforge-00000001-ticket")
 		values := frontmatterValues(t, mustRead(t, path))
 		if values["status"] != "closed" || values["title"] != "Retry storm" {
 			t.Fatalf("frontmatter = %#v", values)
 		}
 	})
+}
+
+func assertCreateAndUpdateOps(t *testing.T, home, id string) {
+	t.Helper()
+	text := string(mustRead(t, filepath.Join(home, "ops.jsonl")))
+	var creates, updates int
+	for _, line := range strings.Split(strings.TrimRight(text, "\n"), "\n") {
+		var op struct {
+			Kind string `json:"op"`
+			ID   string `json:"id"`
+		}
+		if err := json.Unmarshal([]byte(line), &op); err != nil {
+			t.Fatalf("op %q: %v", line, err)
+		}
+		if op.ID != id {
+			t.Errorf("op id = %s, want %s", op.ID, id)
+		}
+		switch op.Kind {
+		case "create":
+			creates++
+		case "update":
+			updates++
+		default:
+			t.Errorf("op = %s, want create or update", op.Kind)
+		}
+	}
+	if creates != 1 || updates != 1 {
+		t.Errorf("create = %d update = %d, want 1 and 1\n%s", creates, updates, text)
+	}
 }
 
 func TestUpdateRejectsInvalidFields(t *testing.T) {
