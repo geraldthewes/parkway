@@ -43,6 +43,8 @@ v1 is a local CLI and store for one person on one machine. A person captures a *
 ```text
 $PARKWAY_HOME/
 ├── parkway.lock
+├── actor
+├── ops.jsonl
 ├── repos.toml
 ├── index.sqlite
 ├── issues/
