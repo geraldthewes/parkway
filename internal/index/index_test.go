@@ -234,3 +234,109 @@ func ticketTitle(t *testing.T, store *Store, id string) string {
 	}
 	return got.Title
 }
+
+// TestSyncLogMatchingSignatureDoesNotReadTheLog stores a signature, then
+// removes read permission from ops.jsonl. A later sync must still succeed:
+// the matching size and mtime are enough, and the body is not required.
+func TestSyncLogMatchingSignatureDoesNotReadTheLog(t *testing.T) {
+	home := t.TempDir()
+	store, err := Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { store.Close() })
+
+	const id = "jobforge-00000001-ticket"
+	appendLog(t, home, createLine("01ARZ3NDEKTSV4RRFFQ69G5FAV", id, "First"))
+	if err := store.SyncRepo(home, "jobforge", id); err != nil {
+		t.Fatal(err)
+	}
+	hideLogBody(t, home)
+	if err := store.SyncRepo(home, "jobforge", ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := ticketTitle(t, store, id); got != "First" {
+		t.Errorf("ticket %s title = %q, want %q", id, got, "First")
+	}
+}
+
+// hideLogBody drops read permission on ops.jsonl after its signature is stored.
+// Stat still works. A sync that reads the body fails.
+func hideLogBody(tb testing.TB, home string) {
+	tb.Helper()
+	logPath := filepath.Join(home, "ops.jsonl")
+	if err := os.Chmod(logPath, 0); err != nil {
+		tb.Fatal(err)
+	}
+	tb.Cleanup(func() {
+		if err := os.Chmod(logPath, 0o600); err != nil {
+			tb.Errorf("chmod %s: %v", logPath, err)
+		}
+	})
+	if _, err := os.ReadFile(logPath); err == nil {
+		tb.Fatal("ops.jsonl is still readable with mode 000")
+	}
+}
+
+// BenchmarkSyncLogMatchingSignature times syncs that see an unchanged
+// ops.jsonl signature for 5,000 tickets. The body is unreadable, so a path
+// that still reads the log fails. Wall-clock time is not a pass/fail check.
+func BenchmarkSyncLogMatchingSignature(b *testing.B) {
+	home := b.TempDir()
+	store, err := Open(home)
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.Cleanup(func() { store.Close() })
+
+	var body strings.Builder
+	for n := 1; n <= 5000; n++ {
+		fmt.Fprintf(&body, "{\"v\":1,\"op_id\":%q,\"at\":\"2026-12-10T12:20:00Z\",\"actor\":\"00000000000000000000000000\",\"repo\":\"jobforge\",\"id\":%q,\"op\":\"create\",\"title\":\"Ticket\",\"body\":\"\",\"status\":\"open\"}\n", benchULID(n), benchTicketID(n))
+	}
+	if err := os.WriteFile(filepath.Join(home, "ops.jsonl"), []byte(body.String()), 0o600); err != nil {
+		b.Fatal(err)
+	}
+	if err := store.SyncRepo(home, "jobforge", ""); err != nil {
+		b.Fatal(err)
+	}
+	var n int
+	if err := store.db.QueryRow(`SELECT COUNT(*) FROM tickets`).Scan(&n); err != nil {
+		b.Fatal(err)
+	}
+	if n != 5000 {
+		b.Fatalf("tickets = %d, want 5000", n)
+	}
+	hideLogBody(b, home)
+	b.ResetTimer()
+	for b.Loop() {
+		if err := store.SyncRepo(home, "jobforge", ""); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func benchULID(n int) string {
+	const alphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+	var buf [26]byte
+	for i := range buf {
+		buf[i] = '0'
+	}
+	for i := len(buf) - 1; n > 0 && i >= 0; i-- {
+		buf[i] = alphabet[n%32]
+		n /= 32
+	}
+	return string(buf[:])
+}
+
+func benchTicketID(n int) string {
+	const alphabet = "0123456789abcdefghjkmnpqrstvwxyz"
+	var buf [8]byte
+	for i := range buf {
+		buf[i] = '0'
+	}
+	for i := len(buf) - 1; n > 0 && i >= 0; i-- {
+		buf[i] = alphabet[n%32]
+		n /= 32
+	}
+	return "jobforge-" + string(buf[:]) + "-ticket"
+}

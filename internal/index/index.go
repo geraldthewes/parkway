@@ -113,14 +113,15 @@ func (s *Store) Close() error {
 }
 
 // SyncRepo rebuilds the cache from ops.jsonl when that file's size or mtime
-// differs from the cached signature. It does not read or write Ticket files.
+// differs from the cached signature. A matching signature does not read the
+// log. It does not read or write Ticket files.
 // repo and onlyID are ignored: the log is one store-wide record.
 func (s *Store) SyncRepo(home, _, _ string) error {
 	return s.syncLog(home)
 }
 
 func (s *Store) syncLog(home string) error {
-	data, sig, err := ticket.ReadLog(home)
+	sig, err := ticket.StatLog(home)
 	if err != nil {
 		return err
 	}
@@ -131,11 +132,16 @@ func (s *Store) syncLog(home string) error {
 	if ok && prev == sig {
 		return nil
 	}
+	// readSig matches the bytes just read. The earlier stat can be stale.
+	data, readSig, err := ticket.ReadLog(home)
+	if err != nil {
+		return err
+	}
 	tickets, err := ticket.ReplayLog(data)
 	if err != nil {
 		return err
 	}
-	return s.ReplaceFromLog(home, tickets, sig)
+	return s.ReplaceFromLog(home, tickets, readSig)
 }
 
 func (s *Store) storedSig() (ticket.LogSig, bool, error) {
