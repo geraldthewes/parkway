@@ -183,10 +183,10 @@ func TestSyncLogIgnoresFileEditsUntilTheLogChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got := ticketTitle(t, store, firstID); got != "First" {
-		t.Fatalf("missing row title = %q", got)
+		t.Errorf("ticket %s title = %q, want %q", firstID, got, "First")
 	}
 	if got := ticketTitle(t, store, secondID); got != "Second" {
-		t.Fatalf("second title = %q", got)
+		t.Errorf("ticket %s title = %q, want %q", secondID, got, "Second")
 	}
 
 	text, err := os.ReadFile(first)
@@ -204,7 +204,7 @@ func TestSyncLogIgnoresFileEditsUntilTheLogChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got := ticketTitle(t, store, firstID); got != "First" {
-		t.Fatalf("file edit title = %q", got)
+		t.Errorf("ticket %s title = %q, want %q", firstID, got, "First")
 	}
 
 	appendLog(t, home, `{"v":1,"op_id":"01ARZ3NDEKTSV4RRFFQ69G5FAX","at":"2026-12-10T13:20:00Z","actor":"00000000000000000000000000","repo":"jobforge","id":"jobforge-00000001-ticket","op":"update","changes":[{"field":"title","value":"Later"}]}`)
@@ -212,10 +212,10 @@ func TestSyncLogIgnoresFileEditsUntilTheLogChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got := ticketTitle(t, store, firstID); got != "Later" {
-		t.Fatalf("changed title = %q", got)
+		t.Errorf("ticket %s title = %q, want %q", firstID, got, "Later")
 	}
 	if got := ticketTitle(t, store, secondID); got != "Second" {
-		t.Fatalf("second title = %q", got)
+		t.Errorf("ticket %s title = %q, want %q", secondID, got, "Second")
 	}
 }
 
