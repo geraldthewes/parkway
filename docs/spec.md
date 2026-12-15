@@ -9,7 +9,7 @@
 
 This document is the contract for building Parkway v1. Where it and the PRD disagree, this spec wins. The glossary is the language for the nouns below.
 
-v1 is a local CLI and store for one person on one machine. An agent or a person captures a **Ticket** without leaving the checkout, and later prints a payload another tool can file as an **External ticket**. Parkway does not call that tool.
+v1 is a local CLI and store for one person on one machine. A person captures a **Ticket** without leaving the checkout, and later prints a payload another tool can file as an **External ticket**. Parkway does not call that tool.
 
 ## Where this spec differs from the PRD
 
