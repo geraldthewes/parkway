@@ -191,7 +191,7 @@ func TestPromoteIncludesExternalIDWithoutChangingStatus(t *testing.T) {
 	}
 }
 
-func TestPromotePrintsHandEditedBody(t *testing.T) {
+func TestPromoteReturnsLogBodyAndLeavesHandEditIntact(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "parkway")
 	addJobforge(t, home)
 	when := mustTime(t, stamp)
