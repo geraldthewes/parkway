@@ -113,14 +113,16 @@ func TestShowRequiresTheFullID(t *testing.T) {
 		t.Fatalf("stdout = %q exit %d\n%s", stdout, code, stderr)
 	}
 	for _, bad := range []string{"jobforge-1", "jobforge-0001", "jobforge-00000001"} {
-		stdout, stderr, code = runPK(t, home, "--json", "show", bad)
-		if code != 1 || stderr != "" {
-			t.Fatalf("%s exit %d\n%s\n%s", bad, code, stdout, stderr)
-		}
-		env := decodeEnv(t, stdout)
-		if env.Error == nil || env.Error.Code != "invalid" || !strings.Contains(env.Error.Message, bad) {
-			t.Fatalf("%s error = %+v", bad, env.Error)
-		}
+		t.Run(bad, func(t *testing.T) {
+			stdout, stderr, code := runPK(t, home, "--json", "show", bad)
+			if code != 1 || stderr != "" {
+				t.Errorf("%s exit %d\n%s\n%s", bad, code, stdout, stderr)
+			}
+			env := decodeEnv(t, stdout)
+			if env.Error == nil || env.Error.Code != "invalid" || !strings.Contains(env.Error.Message, bad) {
+				t.Errorf("%s error = %+v", bad, env.Error)
+			}
+		})
 	}
 }
 
@@ -283,14 +285,16 @@ func TestShowCanonicalID(t *testing.T) {
 		t.Fatalf("stdout = %q exit %d\n%s", stdout, code, stderr)
 	}
 	for _, bad := range []string{"jobforge-10000", "job-forge-1"} {
-		stdout, stderr, code = runPK(t, home, "--json", "show", bad)
-		if code != 1 || stderr != "" {
-			t.Fatalf("%s exit %d\n%s\n%s", bad, code, stdout, stderr)
-		}
-		env := decodeEnv(t, stdout)
-		if env.Error == nil || env.Error.Code != "invalid" {
-			t.Fatalf("%s error = %+v", bad, env.Error)
-		}
+		t.Run(bad, func(t *testing.T) {
+			stdout, stderr, code := runPK(t, home, "--json", "show", bad)
+			if code != 1 || stderr != "" {
+				t.Errorf("%s exit %d\n%s\n%s", bad, code, stdout, stderr)
+			}
+			env := decodeEnv(t, stdout)
+			if env.Error == nil || env.Error.Code != "invalid" {
+				t.Errorf("%s error = %+v", bad, env.Error)
+			}
+		})
 	}
 	stdout, stderr, code = runPK(t, home, "--json", "show", "jobforge-000009rg-ticket")
 	if code != 0 || stderr != "" {
