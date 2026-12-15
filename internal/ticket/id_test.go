@@ -8,15 +8,16 @@ import (
 )
 
 func TestParseIDSplitsAtTheFirstHyphen(t *testing.T) {
-	repo, suffix, slug, err := ticket.ParseID("jobforge-k7m2qx4p-retry-storm")
+	const id = "jobforge-k7m2qx4p-retry-storm"
+	repo, suffix, slug, err := ticket.ParseID(id)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if repo != "jobforge" || suffix != "k7m2qx4p" || slug != "retry-storm" {
-		t.Fatalf("got %s %s %s", repo, suffix, slug)
+		t.Fatalf("ParseID(%q) = %s %s %s, want jobforge k7m2qx4p retry-storm", id, repo, suffix, slug)
 	}
-	if ticket.CanonicalID(repo, suffix, slug) != "jobforge-k7m2qx4p-retry-storm" {
-		t.Fatalf("canonical = %s", ticket.CanonicalID(repo, suffix, slug))
+	if got := ticket.CanonicalID(repo, suffix, slug); got != id {
+		t.Fatalf("CanonicalID(%q, %q, %q) = %q, want %q", repo, suffix, slug, got, id)
 	}
 }
 
@@ -49,7 +50,7 @@ func TestParseIDAcceptsLetterRepo(t *testing.T) {
 		t.Fatal(err)
 	}
 	if repo != "JF" || suffix != "aaaaaaaa" || slug != "retry" {
-		t.Fatalf("got %s %s %s", repo, suffix, slug)
+		t.Fatalf("ParseID(%q) = %s %s %s, want JF aaaaaaaa retry", "JF-aaaaaaaa-retry", repo, suffix, slug)
 	}
 }
 
