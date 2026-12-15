@@ -264,7 +264,7 @@ CREATE TABLE tickets (
 
 Before `pk show`, `pk list`, `pk search`, `pk update`, `pk promote`, or `pk repo list` answers, Parkway compares `ops.jsonl` size and mtime with the index. A mismatch replays the log into the index. A missing log is size 0 and mtime 0. Ordering uses `updated_at` descending, then **Ticket id** byte order ascending. `pk show` and `pk reindex` also rewrite **Ticket** files. `pk list`, `pk search`, `pk update`, and `pk promote` do not rewrite files on that refresh. `pk update` still projects the **Ticket** it changes.
 
-`pk list`, `pk show`, `pk update`, and `pk search` stay under 50 ms for 5,000 **Tickets** on a local disk, aside from a cold `pk reindex`. Ship a benchmark. Do not fail CI on a shared runner's wall clock.
+`pk list`, `pk show`, `pk update`, and `pk search` stay under 50 ms for 5,000 **Tickets** on a local disk, aside from a cold `pk reindex`, or from `pk show`, `pk list`, `pk search`, `pk update`, `pk promote`, or `pk repo list` replaying the log when `ops.jsonl` size or mtime does not match the index. Ship a benchmark. Do not fail CI on a shared runner's wall clock.
 
 ## Command contract
 
