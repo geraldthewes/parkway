@@ -19,6 +19,17 @@ func TestParseIDSplitsAtTheFirstHyphen(t *testing.T) {
 	}
 }
 
+func TestParseIDAcceptsSingleCharacterSlug(t *testing.T) {
+	const id = "jobforge-k7m2qx4p-a"
+	repo, suffix, slug, err := ticket.ParseID(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if repo != "jobforge" || suffix != "k7m2qx4p" || slug != "a" {
+		t.Fatalf("ParseID(%q) = %s %s %s, want jobforge k7m2qx4p a", id, repo, suffix, slug)
+	}
+}
+
 func TestParseIDAcceptsLetterRepo(t *testing.T) {
 	repo, suffix, slug, err := ticket.ParseID("JF-aaaaaaaa-retry")
 	if err != nil {
