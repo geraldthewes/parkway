@@ -56,7 +56,7 @@ There is no `config.toml` in v1.
 
 ## Repo registry
 
-`repos.toml` is a TOML array of tables. Ids may contain `.`, which a dotted table name would nest, so the file uses this shape:
+`repos.toml` is a TOML array of tables. A dotted TOML table name would nest, so the file uses this shape:
 
 ```toml
 [[repos]]
