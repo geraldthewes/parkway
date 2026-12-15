@@ -1,6 +1,7 @@
 package ticket_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/geraldthewes/parkway/internal/ticket"
@@ -91,4 +92,37 @@ func TestSlugSpelling(t *testing.T) {
 			}
 		})
 	}
+}
+
+func FuzzSlug(f *testing.F) {
+	for _, title := range []string{
+		"Retry storm",
+		"Worker retry storm when queue broker hiccups",
+		"Fix the API!",
+		"Don't stop",
+		"Réessayer",
+		"rock & roll",
+		"???",
+		"C++",
+		"alpha beta gamma delta epsilon zeta eta theta iota",
+		"",
+		"abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz",
+	} {
+		f.Add(title)
+	}
+	f.Fuzz(func(t *testing.T, title string) {
+		got := ticket.Slug(title)
+		if got != "ticket" && (got == "" || len(got) > 48) {
+			t.Fatalf("Slug(%q) = %q (%d), want length <= 48 or ticket", title, got, len(got))
+		}
+		if strings.HasPrefix(got, "-") || strings.HasSuffix(got, "-") || strings.Contains(got, "--") {
+			t.Fatalf("Slug(%q) = %q, want no leading, trailing, or doubled hyphens", title, got)
+		}
+		for _, r := range got {
+			if r == '-' || (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+				continue
+			}
+			t.Fatalf("Slug(%q) = %q, want charset [a-z0-9-]", title, got)
+		}
+	})
 }
