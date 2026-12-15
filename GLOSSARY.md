@@ -35,19 +35,19 @@ The part of a **Ticket id** taken from the **Ticket**'s title at creation. It st
 _Avoid_: title, filename
 
 **Ticket file**:
-The Markdown file for one **Ticket**. Until the op-log change lands, this file remains the record, and a direct edit is still visible to `pk show` and `pk search`.
+The Markdown file for one **Ticket**. It is a projection of the **Op log**. A direct edit does not change the **Ticket**, and `pk show` and `pk reindex` overwrite that hand edit.
 _Avoid_: source of truth
 
 **Op**:
-An immutable record that a **Ticket** was created or that some of its fields changed. Planned for the op-log change and not implemented on this branch.
+An immutable record that a **Ticket** was created or that some of its fields changed. This is implemented, per ADR 0002.
 _Avoid_: edit, patch, commit
 
 **Op log**:
-The append-only sequence of **Ops**. It will be the record of how **Tickets** change once ADR 0002 lands. Until that change, the **Ticket file** remains the record.
+The append-only sequence of **Ops**. It is the **Ticket** record, per ADR 0002. The **Ticket file** and `index.sqlite` are projections of it.
 _Avoid_: index, journal
 
 **Actor**:
-The local writer that will append an **Op** once the op log lands. Not implemented on this branch.
+The local writer that appends an **Op**. This is implemented, per ADR 0002. One id is stored in `$PARKWAY_HOME/actor`, created on the first **Op**, and it is not a **Ticket** field.
 _Avoid_: user, agent, owner
 
 **Priority**:
