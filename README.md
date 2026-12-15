@@ -4,6 +4,16 @@ Parkway is one person's local CLI and store for **Tickets**, kept outside git ch
 
 The contract is [docs/spec.md](docs/spec.md). The nouns are [GLOSSARY.md](GLOSSARY.md).
 
+## Install
+
+Linux and macOS. Go 1.27.5 or newer must already be on `PATH`.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/geraldthewes/parkway/main/install.sh | sh
+```
+
+This builds `pk` from the `main` branch into the Go bin directory: `GOBIN` when it is set, otherwise the first entry of `GOPATH` plus `/bin` (`~/go/bin` when `GOPATH` is unset). It installs the skill at `~/.agents/skills/pk` and links `~/.claude/skills/pk` to that directory. Claude Code, Codex, OpenCode, and Grok read one of those paths.
+
 ## Build
 
 Go 1.27.5. Module `github.com/geraldthewes/parkway`.
