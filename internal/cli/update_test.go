@@ -217,6 +217,41 @@ func TestUpdateRepeatingStatusDoesNotRewrite(t *testing.T) {
 	}
 }
 
+func TestUpdateRepeatingStatusRefreshesAStaleIndex(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "parkway")
+	addJobforge(t, home)
+	path := writeTicket(t, home, ticketDoc{
+		ID: "jobforge-00000001-ticket", Repo: "jobforge", Title: "Retry storm", Status: "open",
+		CreatedAt: stamp, UpdatedAt: stamp, Body: "body\n",
+	})
+	if _, stderr, code := runPK(t, home, "list", "jobforge"); code != 0 {
+		t.Fatalf("list exit %d\n%s", code, stderr)
+	}
+	writeTicket(t, home, ticketDoc{
+		ID: "jobforge-00000002-ticket", Repo: "jobforge", Title: "Second", Status: "open",
+		CreatedAt: stamp, UpdatedAt: stamp, Body: "b\n",
+	})
+	if got := indexTitles(t, home); len(got) != 1 || got["jobforge-00000001-ticket"] != "Retry storm" {
+		t.Fatalf("index before update = %+v", got)
+	}
+	before := string(mustRead(t, path))
+	logBefore := string(mustRead(t, filepath.Join(home, "ops.jsonl")))
+
+	stdout, stderr, code := runPK(t, home, "update", "jobforge-00000001-ticket", "--status", "open")
+	if code != 0 || stderr != "" || stdout != "jobforge-00000001-ticket\n" {
+		t.Fatalf("stdout %q exit %d\n%s", stdout, code, stderr)
+	}
+	if got := indexTitles(t, home); got["jobforge-00000001-ticket"] != "Retry storm" || got["jobforge-00000002-ticket"] != "Second" {
+		t.Errorf("index = %+v, want both tickets", got)
+	}
+	if got := string(mustRead(t, path)); got != before {
+		t.Errorf("file = %s, want unchanged bytes", got)
+	}
+	if got := string(mustRead(t, filepath.Join(home, "ops.jsonl"))); got != logBefore {
+		t.Errorf("ops.jsonl = %s, want no appended op", got)
+	}
+}
+
 func TestUpdateAppendsBody(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "parkway")
 	addJobforge(t, home)
