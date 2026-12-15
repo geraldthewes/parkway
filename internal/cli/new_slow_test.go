@@ -126,6 +126,16 @@ func TestNewWarnsWhenCheckoutRemoteDoesNotMatch(t *testing.T) {
 }
 
 func TestNewTimestampUsesZulu(t *testing.T) {
+	t.Run("UTC", func(t *testing.T) {
+		assertNewTimestampZulu(t, "UTC")
+	})
+	t.Run("Pacific/Auckland", func(t *testing.T) {
+		assertNewTimestampZulu(t, "Pacific/Auckland")
+	})
+}
+
+func assertNewTimestampZulu(t *testing.T, zone string) {
+	t.Helper()
 	home := filepath.Join(t.TempDir(), "parkway")
 	outside := t.TempDir()
 	addJobforge(t, home)
@@ -135,7 +145,7 @@ func TestNewTimestampUsesZulu(t *testing.T) {
 	}
 	cmd := exec.Command(bin, "-test.run=^TestPKNewHelper$", "--", "new", "jobforge", "Retry storm")
 	cmd.Dir = outside
-	cmd.Env = setEnv(helperEnv(home), "TZ", "UTC")
+	cmd.Env = setEnv(helperEnv(home), "TZ", zone)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
