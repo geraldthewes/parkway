@@ -146,6 +146,10 @@ func TestFailedTicketWriteLeavesNoTicket(t *testing.T) {
 	if !strings.Contains(logText, `"op":"create"`) || !strings.Contains(env.Error.Message, "retry-storm") && !strings.Contains(logText, "retry-storm") {
 		t.Fatalf("op log = %s\nerror = %+v", logText, env.Error)
 	}
+	createdID := createIDFromLog(t, logText)
+	if !strings.Contains(env.Error.Message, "ticket "+createdID) {
+		t.Errorf("error = %+v, want ticket %s", env.Error, createdID)
+	}
 	info, err := os.Stat(filepath.Join(home, "issues"))
 	if err != nil || info.IsDir() {
 		t.Fatalf("issues = %v dir=%v", err, info != nil && info.IsDir())
@@ -323,6 +327,29 @@ func TestNewIndexFailureKeepsTheFileAndNamesTheID(t *testing.T) {
 			t.Fatal("repos.toml changed")
 		}
 	})
+}
+
+func createIDFromLog(t *testing.T, logText string) string {
+	t.Helper()
+	var id string
+	var creates int
+	for _, line := range strings.Split(strings.TrimRight(logText, "\n"), "\n") {
+		var op struct {
+			Kind string `json:"op"`
+			ID   string `json:"id"`
+		}
+		if err := json.Unmarshal([]byte(line), &op); err != nil {
+			t.Fatal(err)
+		}
+		if op.Kind == "create" {
+			creates++
+			id = op.ID
+		}
+	}
+	if creates != 1 || id == "" {
+		t.Fatalf("create ops = %d id %q\n%s", creates, id, logText)
+	}
+	return id
 }
 
 func assertOneCreateOp(t *testing.T, home, id string) {
