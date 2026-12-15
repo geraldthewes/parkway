@@ -18,9 +18,9 @@
         "GLOSSARY.md",
         "docs/prd.md"
       ],
-      "sha256": "55a9a450852c97b516444f362b1cde4a7a0df53b2fbc09a4d4ed1f50e53f0024",
+      "sha256": "64ffc9a434c24479f943ca88dc097d10b2f707309a9d211f5d9353c4462b6856",
       "rules": {
-        "pk.acceptance": "ae01aa6bba955906982424b6d4168f717fc429b53987a6b080b3dc49ee8b5084",
+        "pk.acceptance": "42cec4b61e5b4bbe0082a4399e3e3b030ac43d628ca3b4e2fa096f21c1227483",
         "pk.benchmark-ci": "eae56bda087c6a1667d8c8bebf2631bb9ea2532e6a502b4561a7d4dd2ebb6162",
         "pk.benchmark": "5d0a5ab0dc856671ff477ede85b2679b9fce6cdafbf5508c3b89c80c58363905",
         "pk.cli-contract": "7fe0e17bef5230085e26dd49a7cfba1ca6d0764658b86a3b79e9119f86885cd0",
@@ -67,7 +67,7 @@
         "GLOSSARY.md"
       ],
       "references": [],
-      "sha256": "ea1ea4d1c3f55ce9bff577234ebe4beb2250f90c77ecb303056d97aa826602d9",
+      "sha256": "994ef8a75c72081b500b206a19bfaabf9789bf4d240c85933e7396712f24d23b",
       "rules": {
         "pk.glossary": "19305d425388e755953948b3ffa077ffeddb3b00fd1b01015b90becf6ee7a86e"
       }
