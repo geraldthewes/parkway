@@ -177,7 +177,7 @@ Omit `priority`, `tags`, `branch`, `external_id`, and `external_url` when they a
 | `created_at` | Set once, UTC, second precision, written as RFC3339 with a `Z` suffix |
 | `updated_at` | Set on each CLI write that changes the file, same timestamp format |
 
-On read, `Z` and `+00:00` are the same instant. Any other offset is a `parse` error. A read does not rewrite a file only to turn `+00:00` into `Z`.
+On read, `Z` and `+00:00` are the same instant. Any other offset is a `parse` error. Files already written with a non-UTC offset are not migrated and must be edited by hand. `+00:00` stays valid on read. A read does not rewrite a file only to turn `+00:00` into `Z`.
 
 The body is freeform Markdown. `templates/default.md` is body text only. `pk new` copies it into the new file. If the template is missing, Parkway writes this built-in text there and uses it:
 
