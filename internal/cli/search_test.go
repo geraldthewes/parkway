@@ -445,7 +445,7 @@ func TestSearchJSONUsesListShape(t *testing.T) {
 	}
 }
 
-func TestSearchFindsDirectBodyEdit(t *testing.T) {
+func TestSearchIgnoresDirectBodyEditAndReturnsLog(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "parkway")
 	addJobforge(t, home)
 	when := mustTime(t, stamp)
