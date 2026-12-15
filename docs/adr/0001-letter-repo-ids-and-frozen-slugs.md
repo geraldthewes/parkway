@@ -24,4 +24,4 @@ A Ticket id is `{repo}-{suffix}-{slug}`.
 
 ## Consequences
 
-`job-forge` is not a valid Repo id. Ordering by id is byte order of the canonical id, not an integer. The file name is the Ticket id, so a title change does not rename the file.
+`job-forge` is not a valid Repo id. Ordering by id is byte order of the Ticket id, not an integer. The file name is the Ticket id, so a title change does not rename the file.

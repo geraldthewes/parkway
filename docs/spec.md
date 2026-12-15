@@ -393,7 +393,7 @@ The rewrite is one atomic replace. JSON `data` is the show object.
 
 The query is required. It is split on Unicode whitespace. An empty query, or a query of only whitespace, is `invalid`.
 
-Each token must occur as a case-insensitive substring in the title, the body, a tag, or the canonical id. Every token must match. Priority, branch, and the external reference are not search fields.
+Each token must occur as a case-insensitive substring in the title, the body, a tag, or the Ticket id. Every token must match. Priority, branch, and the external reference are not search fields.
 
 Default scope is every **Repo** and every status. `--repo` limits to one registered **Repo**. Repeatable `--status` limits status the same way as `pk list`.
 
@@ -457,6 +457,6 @@ Each row is a test.
 | 20 | After `pk update --external-id JF-123 --external-url https://example.invalid/JF-123`, status is unchanged and a second `pk promote` includes that id |
 | 21 | Commands require the full id. `jobforge-1` and `jobforge-0001` are invalid. `pk update --title` does not change the id or the file name |
 | 22 | A **Repo** id is letters only. `job-forge` is rejected. `JF` and `jf` remain distinct |
-| 23 | `pk reindex` indexes a hand-written canonical file, does not change `repos.toml`, and does not warn. A file whose name is not a **Ticket id** is a `parse` error |
+| 23 | `pk reindex` indexes a hand-written file whose name is a valid **Ticket id** agreeing with its frontmatter, does not change `repos.toml`, and does not warn. A file whose name is not a **Ticket id** is a `parse` error |
 | 24 | A frontmatter `id` that disagrees with the filename fails the read and names the path |
 | 25 | `--json` success and failure use the envelopes in this spec. A remote mismatch is exit `0` with a warning on stderr and in `warnings` |
