@@ -3,6 +3,7 @@ module github.com/geraldthewes/parkway
 go 1.27.5
 
 require (
+	github.com/oklog/ulid/v2 v2.1.2
 	github.com/pelletier/go-toml/v2 v2.4.3
 	golang.org/x/text v0.45.0
 	gopkg.in/yaml.v3 v3.0.1

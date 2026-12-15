@@ -256,28 +256,27 @@ func readShow(store *index.Store, home, repo, id string) (ticket.Ticket, []byte,
 	if err := store.SyncRepo(home, repo, id); err != nil {
 		return ticket.Ticket{}, nil, err
 	}
-	raw, err := os.ReadFile(filepath.Join(home, "issues", repo, id+".md"))
-	if errors.Is(err, os.ErrNotExist) {
-		return ticket.Ticket{}, nil, pkerr.New(pkerr.NotFound, fmt.Sprintf("unknown ticket %q", id))
-	}
+	tkt, err := store.Ticket(id)
 	if err != nil {
 		return ticket.Ticket{}, nil, err
 	}
-	tkt, err := store.Ticket(id)
+	if err := ticket.WriteProjected(home, tkt); err != nil {
+		return ticket.Ticket{}, nil, err
+	}
+	raw, err := os.ReadFile(filepath.Join(home, "issues", repo, id+".md"))
 	if err != nil {
 		return ticket.Ticket{}, nil, err
 	}
 	return tkt, raw, nil
 }
 
-// syncTicket upserts one Ticket file into the index.
-// pk new and pk update report success only after it returns.
-func syncTicket(home, repo, id string) error {
+// syncHome replays ops.jsonl into the index when the log signature changed.
+func syncHome(home string) error {
 	store, err := index.Open(home)
 	if err != nil {
 		return err
 	}
-	err = store.SyncRepo(home, repo, id)
+	err = store.SyncRepo(home, "", "")
 	return closeIndex(store, err)
 }
 

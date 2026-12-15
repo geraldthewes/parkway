@@ -2,12 +2,12 @@ package cli_test
 
 import (
 	"bytes"
-	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/geraldthewes/parkway/internal/cli"
+	"github.com/geraldthewes/parkway/internal/ticket"
 )
 
 // BenchmarkList and BenchmarkShow time the real pk list and pk show paths
@@ -25,8 +25,8 @@ func BenchmarkList(b *testing.B) {
 	}
 }
 
-// BenchmarkRepoList times pk repo list, which stats every ticket file
-// through SyncRepo. It runs only under go test -bench.
+// BenchmarkRepoList times pk repo list over the op log.
+// It runs only under go test -bench.
 func BenchmarkRepoList(b *testing.B) {
 	home := benchTicketHome(b)
 	env := []string{"PARKWAY_HOME=" + home}
@@ -83,8 +83,15 @@ func benchTicketHome(b *testing.B) string {
 	const stamp = "2026-12-10T12:20:00Z"
 	for seq := 1; seq <= 5000; seq++ {
 		id := fixedID("jobforge", seq)
-		body := fmt.Sprintf("---\nid: %s\nrepo: jobforge\ntitle: T\nstatus: open\ncreated_at: %s\nupdated_at: %s\n---\n\n", id, stamp, stamp)
-		if err := os.WriteFile(filepath.Join(home, "issues", "jobforge", id+".md"), []byte(body), 0o600); err != nil {
+		doc := ticketDoc{
+			ID: id, Repo: "jobforge", Title: "T", Status: "open",
+			CreatedAt: stamp, UpdatedAt: stamp, Body: "",
+		}
+		recordFixture(b, home, doc)
+		if err := ticket.WriteProjected(home, ticket.Ticket{
+			ID: id, Repo: "jobforge", Title: "T", Status: "open",
+			CreatedAt: stamp, UpdatedAt: stamp,
+		}); err != nil {
 			b.Fatal(err)
 		}
 	}

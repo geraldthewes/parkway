@@ -2,18 +2,20 @@ package cli_test
 
 import (
 	"bytes"
+	"crypto/rand"
 	"database/sql"
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
 
+	"github.com/oklog/ulid/v2"
+
 	"github.com/geraldthewes/parkway/internal/cli"
+	"github.com/geraldthewes/parkway/internal/ticket"
 )
 
 const stamp = "2026-12-10T12:20:00Z"
@@ -249,8 +251,11 @@ func TestShowReturnsDirectBodyEdit(t *testing.T) {
 	if code != 0 || stderr != "" {
 		t.Errorf("show: exit %d\n%s", code, stderr)
 	}
-	if stdout != updated {
-		t.Errorf("stdout = %q\nwant %q", stdout, updated)
+	if stdout != original {
+		t.Errorf("stdout = %q\nwant the logged body", stdout)
+	}
+	if string(mustRead(t, path)) != original {
+		t.Errorf("show left the hand edit in the ticket file")
 	}
 	stdout, stderr, code = runPK(t, home, "--json", "show", id)
 	if code != 0 || stderr != "" {
@@ -266,7 +271,7 @@ func TestShowReturnsDirectBodyEdit(t *testing.T) {
 	if err := json.Unmarshal([]byte(stdout), &env); err != nil {
 		t.Fatal(err)
 	}
-	if env.Data.Ticket.Body != edited {
+	if env.Data.Ticket.Body != builtinBody {
 		t.Fatalf("body = %q", env.Data.Ticket.Body)
 	}
 }
@@ -354,10 +359,11 @@ func TestShowInvalidIDIsInvalid(t *testing.T) {
 	}
 }
 
-func TestFrontmatterIDDisagreeingWithPathIsParse(t *testing.T) {
+func TestShowOfUnloggedFileIsNotFound(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "parkway")
 	addJobforge(t, home)
-	plant(t, home, "issues/jobforge/jobforge-00000001-ticket.md", `---
+	const rel = "issues/jobforge/jobforge-00000001-ticket.md"
+	const raw = `---
 id: jobforge-1
 repo: jobforge
 title: Worker retry storm when queue broker hiccups
@@ -367,13 +373,14 @@ updated_at: 2026-12-10T12:20:00Z
 ---
 
 ## Context
-`)
+`
+	plant(t, home, rel, raw)
 	writeTicket(t, home, ticketDoc{
 		ID: "jobforge-00000002-ticket", Repo: "jobforge", Title: "Still readable", Status: "open",
 		CreatedAt: stamp, UpdatedAt: stamp, Body: "ok\n",
 	})
 	stdout, stderr, code := runPK(t, home, "show", "jobforge-00000001-ticket")
-	if code != 1 || stdout != "" || !strings.Contains(stderr, "issues/jobforge/jobforge-00000001-ticket.md") {
+	if code != 1 || stdout != "" || !strings.Contains(stderr, "jobforge-00000001-ticket") {
 		t.Errorf("exit %d\nstdout %q\nstderr %s", code, stdout, stderr)
 	}
 	stdout, stderr, code = runPK(t, home, "--json", "show", "jobforge-00000001-ticket")
@@ -381,16 +388,30 @@ updated_at: 2026-12-10T12:20:00Z
 		t.Errorf("json exit %d\n%s\n%s", code, stdout, stderr)
 	}
 	env := decodeEnv(t, stdout)
-	if env.Error == nil || env.Error.Code != "parse" || !strings.Contains(env.Error.Message, "issues/jobforge/jobforge-00000001-ticket.md") {
+	if env.Error == nil || env.Error.Code != "not_found" || !strings.Contains(env.Error.Message, "jobforge-00000001-ticket") {
 		t.Errorf("error = %+v", env.Error)
+	}
+	if string(mustRead(t, filepath.Join(home, "issues", "jobforge", "jobforge-00000001-ticket.md"))) != raw {
+		t.Errorf("show rewrote the unlogged file")
 	}
 	stdout, stderr, code = runPK(t, home, "show", "jobforge-00000002-ticket")
 	if code != 0 || stderr != "" || !strings.Contains(stdout, "Still readable") {
 		t.Fatalf("sibling show exit %d\nstdout %q\nstderr %s", code, stdout, stderr)
 	}
+	stdout, stderr, code = runPK(t, home, "--json", "reindex")
+	if code != 1 || stderr != "" {
+		t.Fatalf("reindex exit %d\n%s\n%s", code, stdout, stderr)
+	}
+	env = decodeEnv(t, stdout)
+	if env.Error == nil || env.Error.Code != "parse" || !strings.Contains(env.Error.Message, rel) {
+		t.Fatalf("reindex error = %+v", env.Error)
+	}
+	if got := indexTitles(t, home); got["jobforge-00000001-ticket"] != "" || got["jobforge-00000002-ticket"] != "Still readable" {
+		t.Fatalf("index = %+v", got)
+	}
 }
 
-func TestTicketFileThatBreaksTheSpecIsParse(t *testing.T) {
+func TestShowOverwritesABrokenProjection(t *testing.T) {
 	cases := []struct {
 		name string
 		body string
@@ -406,14 +427,23 @@ func TestTicketFileThatBreaksTheSpecIsParse(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			home := filepath.Join(t.TempDir(), "parkway")
 			addJobforge(t, home)
-			plant(t, home, "issues/jobforge/jobforge-00000001-ticket.md", tc.body)
-			stdout, stderr, code := runPK(t, home, "--json", "show", "jobforge-00000001-ticket")
-			if code != 1 || stderr != "" {
-				t.Errorf("exit %d\n%s\n%s", code, stdout, stderr)
+			path := writeTicket(t, home, ticketDoc{
+				ID: "jobforge-00000001-ticket", Repo: "jobforge", Title: "Kept", Status: "open",
+				CreatedAt: stamp, UpdatedAt: stamp, Body: "ok\n",
+			})
+			if err := os.WriteFile(path, []byte(tc.body), 0o600); err != nil {
+				t.Fatal(err)
 			}
-			env := decodeEnv(t, stdout)
-			if env.Error == nil || env.Error.Code != "parse" || !strings.Contains(env.Error.Message, "issues/jobforge/jobforge-00000001-ticket.md") {
-				t.Fatalf("error = %+v", env.Error)
+			stdout, stderr, code := runPK(t, home, "show", "jobforge-00000001-ticket")
+			if code != 0 || stderr != "" || !strings.Contains(stdout, "title: Kept\n") || strings.Contains(stdout, tc.body) {
+				t.Fatalf("exit %d\nstdout %q\nstderr %s", code, stdout, stderr)
+			}
+			if string(mustRead(t, path)) != stdout {
+				t.Errorf("show left the broken projection in place")
+			}
+			got := showTicket(t, home, "jobforge-00000001-ticket")
+			if got.Title != "Kept" || got.Status != "open" || got.Body != "ok\n" {
+				t.Fatalf("ticket = %+v", got)
 			}
 		})
 	}
@@ -697,12 +727,18 @@ func TestListDropsMissingFileAndSeesTitleEdit(t *testing.T) {
 		t.Fatal(err)
 	}
 	stdout, stderr, code = runPK(t, home, "list", "jobforge")
-	if code != 0 || stderr != "" || stdout != "jobforge-00000001-ticket\topen\t-\tFirst\n" {
+	if code != 0 || stderr != "" || stdout != both {
 		t.Errorf("after delete stdout = %q exit %d\n%s", stdout, code, stderr)
 	}
+	if _, err := os.Stat(second); !os.IsNotExist(err) {
+		t.Fatal("list recreated the deleted ticket file")
+	}
 	stdout, stderr, code = runPK(t, home, "show", "jobforge-00000002-ticket")
-	if code != 1 || stdout != "" {
+	if code != 0 || stderr != "" || !strings.Contains(stdout, "title: Second\n") {
 		t.Errorf("show deleted exit %d stdout %q\n%s", code, stdout, stderr)
+	}
+	if _, err := os.Stat(second); err != nil {
+		t.Fatal(err)
 	}
 	path := filepath.Join(home, "issues", "jobforge", "jobforge-00000001-ticket.md")
 	text := string(mustRead(t, path))
@@ -714,23 +750,11 @@ func TestListDropsMissingFileAndSeesTitleEdit(t *testing.T) {
 		t.Fatal(err)
 	}
 	stdout, stderr, code = runPK(t, home, "list", "jobforge")
-	if code != 0 || stderr != "" || stdout != "jobforge-00000001-ticket\topen\t-\tRenamed\n" {
+	if code != 0 || stderr != "" || !strings.Contains(stdout, "jobforge-00000001-ticket\topen\t-\tFirst\n") {
 		t.Errorf("renamed stdout = %q exit %d\n%s", stdout, code, stderr)
 	}
-	sameSize := strings.Replace(edited, "title: Renamed\n", "title: Retitle\n", 1)
-	if len(sameSize) != len(edited) {
-		t.Fatalf("same-size edit changed length %d to %d", len(edited), len(sameSize))
-	}
-	if err := os.WriteFile(path, []byte(sameSize), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	later := mustTime(t, "2026-12-10T18:00:00Z")
-	if err := os.Chtimes(path, later, later); err != nil {
-		t.Fatal(err)
-	}
-	stdout, stderr, code = runPK(t, home, "list", "jobforge")
-	if code != 0 || stderr != "" || stdout != "jobforge-00000001-ticket\topen\t-\tRetitle\n" {
-		t.Fatalf("mtime edit stdout = %q exit %d\n%s", stdout, code, stderr)
+	if string(mustRead(t, path)) != edited {
+		t.Fatal("list rewrote the hand-edited ticket file")
 	}
 }
 
@@ -759,19 +783,12 @@ func TestListDoesNotSkipUnreadableTicket(t *testing.T) {
 	})
 	plant(t, home, "issues/jobforge/jobforge-00000002-ticket.md", "---\nid: jobforge-2\nrepo: jobforge\ntitle: Bad\nstatus: open\ncreated_at: "+stamp+"\nupdated_at: "+stamp+"\n---\n\n")
 	stdout, stderr, code := runPK(t, home, "list", "jobforge")
-	if code != 1 || stdout != "" || !strings.Contains(stderr, "issues/jobforge/jobforge-00000002-ticket.md") {
+	if code != 0 || stderr != "" || stdout != "jobforge-00000001-ticket\topen\t-\tKeep\n" {
 		t.Errorf("exit %d\nstdout %q\nstderr %s", code, stdout, stderr)
 	}
-	if strings.Contains(stdout, "Keep") {
-		t.Errorf("skipped the bad file and listed Keep: %q", stdout)
-	}
 	stdout, stderr, code = runPK(t, home, "--json", "list", "jobforge")
-	if code != 1 || stderr != "" {
+	if code != 0 || stderr != "" || !strings.Contains(stdout, `"id":"jobforge-00000001-ticket"`) {
 		t.Errorf("json exit %d\n%s\n%s", code, stdout, stderr)
-	}
-	env := decodeEnv(t, stdout)
-	if env.Error == nil || env.Error.Code != "parse" || !strings.Contains(env.Error.Message, "issues/jobforge/jobforge-00000002-ticket.md") {
-		t.Errorf("error = %+v, want code parse naming %q", env.Error, "issues/jobforge/jobforge-00000002-ticket.md")
 	}
 }
 
@@ -935,9 +952,11 @@ func TestRepoListIncludesDirectEdit(t *testing.T) {
 		t.Fatal(err)
 	}
 	stdout, stderr, code = runPK(t, home, "repo", "list")
-	const progress = "jobforge\tgit@github.com:org/jobforge.git\topen=0\tin_progress=1\n"
-	if code != 0 || stderr != "" || stdout != progress {
+	if code != 0 || stderr != "" || stdout != openLine {
 		t.Fatalf("after stdout = %q exit %d\n%s", stdout, code, stderr)
+	}
+	if string(mustRead(t, path)) != edited {
+		t.Fatal("repo list rewrote the hand-edited ticket file")
 	}
 }
 
@@ -947,16 +966,13 @@ func TestRepoListDoesNotSkipUnreadableTicket(t *testing.T) {
 	plant(t, home, "issues/jobforge/jobforge-00000001-ticket.md", "not a ticket\n")
 	plant(t, home, "issues/stray/stray-0001.md", "not a ticket\n")
 	stdout, stderr, code := runPK(t, home, "repo", "list")
-	if code != 1 || stdout != "" || !strings.Contains(stderr, "issues/jobforge/jobforge-00000001-ticket.md") {
+	const want = "jobforge\tgit@github.com:org/jobforge.git\topen=0\tin_progress=0\n"
+	if code != 0 || stderr != "" || stdout != want {
 		t.Errorf("exit %d\nstdout %q\nstderr %s", code, stdout, stderr)
 	}
 	stdout, stderr, code = runPK(t, home, "--json", "repo", "list")
-	if code != 1 || stderr != "" {
+	if code != 0 || stderr != "" || !strings.Contains(stdout, `"open":0`) {
 		t.Errorf("json exit %d\n%s\n%s", code, stdout, stderr)
-	}
-	env := decodeEnv(t, stdout)
-	if env.Error == nil || env.Error.Code != "parse" || !strings.Contains(env.Error.Message, "issues/jobforge/jobforge-00000001-ticket.md") {
-		t.Fatalf("error = %+v", env.Error)
 	}
 }
 
@@ -1143,42 +1159,25 @@ func writeTicket(t *testing.T, home string, doc ticketDoc) string {
 	if doc.Repo == "" || doc.ID == "" || doc.Title == "" || doc.Status == "" || doc.CreatedAt == "" || doc.UpdatedAt == "" {
 		t.Fatalf("incomplete ticket: %+v", doc)
 	}
-	var b strings.Builder
-	b.WriteString("---\n")
-	fmt.Fprintf(&b, "id: %s\n", doc.ID)
-	fmt.Fprintf(&b, "repo: %s\n", doc.Repo)
-	fmt.Fprintf(&b, "title: %s\n", yamlPlain(doc.Title))
-	fmt.Fprintf(&b, "status: %s\n", doc.Status)
-	if doc.Priority != "" {
-		fmt.Fprintf(&b, "priority: %s\n", doc.Priority)
+	recordFixture(t, home, doc)
+	tkt := ticket.Ticket{
+		ID:          doc.ID,
+		Repo:        doc.Repo,
+		Title:       doc.Title,
+		Status:      doc.Status,
+		Priority:    doc.Priority,
+		Tags:        doc.Tags,
+		Branch:      doc.Branch,
+		ExternalID:  doc.ExternalID,
+		ExternalURL: doc.ExternalURL,
+		CreatedAt:   doc.CreatedAt,
+		UpdatedAt:   doc.UpdatedAt,
+		Body:        doc.Body,
 	}
-	if len(doc.Tags) > 0 {
-		b.WriteString("tags:\n")
-		for _, tag := range doc.Tags {
-			fmt.Fprintf(&b, "  - %s\n", yamlPlain(tag))
-		}
-	}
-	if doc.Branch != "" {
-		fmt.Fprintf(&b, "branch: %s\n", yamlPlain(doc.Branch))
-	}
-	if doc.ExternalID != "" {
-		fmt.Fprintf(&b, "external_id: %s\n", yamlPlain(doc.ExternalID))
-	}
-	if doc.ExternalURL != "" {
-		fmt.Fprintf(&b, "external_url: %s\n", yamlPlain(doc.ExternalURL))
-	}
-	fmt.Fprintf(&b, "created_at: %s\n", doc.CreatedAt)
-	fmt.Fprintf(&b, "updated_at: %s\n", doc.UpdatedAt)
-	b.WriteString("---\n\n")
-	b.WriteString(doc.Body)
-	dir := filepath.Join(home, "issues", doc.Repo)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	if err := ticket.WriteProjected(home, tkt); err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(dir, doc.ID+".md")
-	if err := os.WriteFile(path, []byte(b.String()), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	path := filepath.Join(home, "issues", doc.Repo, doc.ID+".md")
 	if !doc.Mtime.IsZero() {
 		if err := os.Chtimes(path, doc.Mtime, doc.Mtime); err != nil {
 			t.Fatal(err)
@@ -1187,14 +1186,96 @@ func writeTicket(t *testing.T, home string, doc ticketDoc) string {
 	return path
 }
 
-func yamlPlain(s string) string {
-	if s == "" {
-		return `""`
+// fixtureActor is a valid ULID so planted ops replay.
+const fixtureActor = "00000000000000000000000000"
+
+func recordFixture(tb testing.TB, home string, doc ticketDoc) {
+	tb.Helper()
+	appendFixture(tb, home, fixtureCreate{
+		V: 1, OpID: fixtureULID(tb), At: doc.CreatedAt, Actor: fixtureActor,
+		Repo: doc.Repo, ID: doc.ID, Op: "create",
+		Title: doc.Title, Body: doc.Body, Status: doc.Status,
+	})
+	var changes []fixtureChange
+	if doc.Priority != "" {
+		changes = append(changes, fixtureChange{Field: "priority", Value: doc.Priority})
 	}
-	if strings.ContainsAny(s, ":#{}[]&*!|>%@`'\",\n") || strings.HasPrefix(s, " ") || strings.HasSuffix(s, " ") {
-		return strconv.Quote(s)
+	for _, tag := range doc.Tags {
+		changes = append(changes, fixtureChange{Field: "add_tag", Value: tag})
 	}
-	return s
+	if doc.Branch != "" {
+		changes = append(changes, fixtureChange{Field: "branch", Value: doc.Branch})
+	}
+	if doc.ExternalID != "" {
+		changes = append(changes, fixtureChange{Field: "external_id", Value: doc.ExternalID})
+	}
+	if doc.ExternalURL != "" {
+		changes = append(changes, fixtureChange{Field: "external_url", Value: doc.ExternalURL})
+	}
+	if doc.UpdatedAt != doc.CreatedAt && len(changes) == 0 {
+		changes = append(changes, fixtureChange{Field: "title", Value: doc.Title})
+	}
+	if len(changes) == 0 {
+		return
+	}
+	appendFixture(tb, home, fixtureUpdate{
+		V: 1, OpID: fixtureULID(tb), At: doc.UpdatedAt, Actor: fixtureActor,
+		Repo: doc.Repo, ID: doc.ID, Op: "update", Changes: changes,
+	})
+}
+
+type fixtureChange struct {
+	Field string `json:"field"`
+	Value string `json:"value"`
+}
+
+type fixtureCreate struct {
+	V      int    `json:"v"`
+	OpID   string `json:"op_id"`
+	At     string `json:"at"`
+	Actor  string `json:"actor"`
+	Repo   string `json:"repo"`
+	ID     string `json:"id"`
+	Op     string `json:"op"`
+	Title  string `json:"title"`
+	Body   string `json:"body"`
+	Status string `json:"status"`
+}
+
+type fixtureUpdate struct {
+	V       int             `json:"v"`
+	OpID    string          `json:"op_id"`
+	At      string          `json:"at"`
+	Actor   string          `json:"actor"`
+	Repo    string          `json:"repo"`
+	ID      string          `json:"id"`
+	Op      string          `json:"op"`
+	Changes []fixtureChange `json:"changes"`
+}
+
+func appendFixture(tb testing.TB, home string, op any) {
+	tb.Helper()
+	raw, err := json.Marshal(op)
+	if err != nil {
+		tb.Fatal(err)
+	}
+	f, err := os.OpenFile(filepath.Join(home, "ops.jsonl"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		tb.Fatal(err)
+	}
+	defer f.Close()
+	if _, err := f.Write(append(raw, '\n')); err != nil {
+		tb.Fatal(err)
+	}
+}
+
+func fixtureULID(tb testing.TB) string {
+	tb.Helper()
+	id, err := ulid.New(ulid.Timestamp(time.Now()), rand.Reader)
+	if err != nil {
+		tb.Fatal(err)
+	}
+	return id.String()
 }
 
 func mustTime(t *testing.T, s string) time.Time {

@@ -177,6 +177,34 @@ func TestReindexIndexFailureLeavesTheHandWrittenFile(t *testing.T) {
 	}
 }
 
+func TestReindexProjectionFailureNamesTheTicket(t *testing.T) {
+	home, id := homeWithUnprojectableTicket(t)
+
+	stdout, stderr, code := runPK(t, home, "reindex")
+	if code != 1 || stdout != "" {
+		t.Fatalf("exit %d\nstdout %q\nstderr %s", code, stdout, stderr)
+	}
+	if !strings.Contains(stderr, "ticket "+id) {
+		t.Errorf("stderr = %q, want ticket %s", stderr, id)
+	}
+	if got := indexTitles(t, home); got[id] != "Retry storm" {
+		t.Errorf("index = %+v, want %s recorded", got, id)
+	}
+
+	home, id = homeWithUnprojectableTicket(t)
+	stdout, stderr, code = runPK(t, home, "--json", "reindex")
+	if code != 1 || stderr != "" {
+		t.Fatalf("json exit %d\n%s\n%s", code, stdout, stderr)
+	}
+	env := decodeEnv(t, stdout)
+	if env.Error == nil || env.Error.Code != "io" || !strings.Contains(env.Error.Message, "ticket "+id) {
+		t.Errorf("error = %+v, want io naming ticket %s", env.Error, id)
+	}
+	if got := indexTitles(t, home); got[id] != "Retry storm" {
+		t.Errorf("index = %+v, want %s recorded", got, id)
+	}
+}
+
 func TestReindexRejectsUnregisteredDirectory(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "parkway")
 	addJobforge(t, home)
@@ -353,11 +381,14 @@ func TestReindexRebuildsTicketWhenSizeAndMtimeMatch(t *testing.T) {
 		t.Fatalf("reindex stdout = %q exit %d\n%s", stdout, code, stderr)
 	}
 	stdout, stderr, code = runPK(t, home, "list", "jobforge")
-	if code != 0 || stderr != "" || stdout != "jobforge-00000001-ticket\topen\t-\tBravo\n" {
+	if code != 0 || stderr != "" || stdout != "jobforge-00000001-ticket\topen\t-\tAlpha\n" {
 		t.Fatalf("list after reindex = %q exit %d\n%s", stdout, code, stderr)
 	}
+	if strings.Contains(string(mustRead(t, path)), "title: Bravo\n") {
+		t.Fatal("reindex left the hand edit in the ticket file")
+	}
 	shown, stderr, code := runPK(t, home, "show", "jobforge-00000001-ticket")
-	if code != 0 || stderr != "" || !strings.Contains(shown, "title: Bravo\n") {
+	if code != 0 || stderr != "" || !strings.Contains(shown, "title: Alpha\n") {
 		t.Fatalf("show exit %d\nstdout %q\nstderr %s", code, shown, stderr)
 	}
 }
@@ -384,18 +415,21 @@ func TestReindexDropsTicketWhoseFileIsGone(t *testing.T) {
 	}
 
 	stdout, stderr, code = runPK(t, home, "reindex")
-	if code != 0 || stderr != "" || stdout != "tickets: 1\nrepos: 1\n" {
+	if code != 0 || stderr != "" || stdout != "tickets: 2\nrepos: 1\n" {
 		t.Fatalf("reindex stdout = %q exit %d\n%s", stdout, code, stderr)
 	}
-	if got := indexTitles(t, home); len(got) != 1 || got["jobforge-00000001-ticket"] != "Kept" {
+	if got := indexTitles(t, home); len(got) != 2 || got["jobforge-00000001-ticket"] != "Kept" || got["jobforge-00000002-ticket"] != "Gone" {
 		t.Fatalf("index = %+v", got)
 	}
 	stdout, stderr, code = runPK(t, home, "list", "jobforge")
-	if code != 0 || stderr != "" || stdout != "jobforge-00000001-ticket\topen\t-\tKept\n" {
+	if code != 0 || stderr != "" || stdout != both {
 		t.Fatalf("list = %q exit %d\n%s", stdout, code, stderr)
 	}
+	if _, err := os.Stat(gone); err != nil {
+		t.Fatalf("reindex did not restore the ticket file: %v", err)
+	}
 	stdout, stderr, code = runPK(t, home, "show", "jobforge-00000002-ticket")
-	if code != 1 || stdout != "" || !strings.Contains(stderr, "jobforge-00000002-ticket") {
+	if code != 0 || stderr != "" || !strings.Contains(stdout, "title: Gone\n") {
 		t.Fatalf("show exit %d\nstdout %q\nstderr %s", code, stdout, stderr)
 	}
 }
@@ -591,6 +625,28 @@ func TestReindexHoldsLockForTheMutation(t *testing.T) {
 			t.Fatal("reindex did not acquire the lock")
 		}
 	}
+}
+
+// homeWithUnprojectableTicket registers a Repo and appends a create op whose
+// projection filename is longer than NAME_MAX (255). The index path still
+// fits, so reindex rebuilds the index and then fails in WriteProjected.
+func homeWithUnprojectableTicket(t *testing.T) (home, id string) {
+	t.Helper()
+	repo := strings.Repeat("a", 200)
+	slug := strings.Repeat("b", 43)
+	id = repo + "-00000001-" + slug
+	if len(id+".md") <= 255 {
+		t.Fatalf("filename length %d, want > 255", len(id+".md"))
+	}
+	home = filepath.Join(t.TempDir(), "parkway")
+	if _, stderr, code := runPK(t, home, "repo", "add", repo, "--git-url", "git@github.com:org/jobforge.git"); code != 0 {
+		t.Fatalf("add: exit %d\n%s", code, stderr)
+	}
+	recordFixture(t, home, ticketDoc{
+		ID: id, Repo: repo, Title: "Retry storm", Status: "open",
+		CreatedAt: stamp, UpdatedAt: stamp, Body: "body\n",
+	})
+	return home, id
 }
 
 func indexTitles(t *testing.T, home string) map[string]string {
