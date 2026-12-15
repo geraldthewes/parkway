@@ -95,7 +95,7 @@ func TestNewEnoughGoInstallsPkAndTheSkill(t *testing.T) {
 				t.Fatal("codex skill was changed")
 			}
 			recorded := mustRead(t, log)
-			wantInstall := "install github.com/geraldthewes/parkway/cmd/pk@" + resolved + " cgo=0\n"
+			wantInstall := "install github.com/geraldthewes/parkway/cmd/pk@" + resolved + " cgo=0 goproxy=\n"
 			if !strings.Contains(recorded, "github.com/geraldthewes/parkway@main") || !strings.Contains(recorded, wantInstall) {
 				t.Fatalf("log = %s", recorded)
 			}
@@ -286,6 +286,36 @@ func TestMissingSkillFilesDoesNotInstallTheBinary(t *testing.T) {
 	assertAbsent(t, filepath.Join(home, ".agents"))
 }
 
+func TestStaleProxySnapshotIsNotInstalled(t *testing.T) {
+	home := t.TempDir()
+	gobin := filepath.Join(t.TempDir(), "gobin")
+	stale := t.TempDir()
+	fresh := writeModuleSkill(t, skillBody)
+	log := filepath.Join(t.TempDir(), "go.log")
+	env := scriptEnv(t, home, log, "go version go1.27.5 linux/amd64", gobin, "", stale)
+	env = append(env, "STUB_DIRECT_MODDIR="+fresh)
+
+	stdout, stderr, code := runInstall(t, env)
+	if code != 0 || stderr != "" {
+		t.Fatalf("exit=%d stderr=%q\nstdout:\n%s", code, stderr, stdout)
+	}
+	agents := filepath.Join(home, ".agents", "skills", "pk")
+	claude := filepath.Join(home, ".claude", "skills", "pk")
+	if mustRead(t, filepath.Join(agents, "SKILL.md")) != skillBody {
+		t.Fatalf("skill = %q", mustRead(t, filepath.Join(agents, "SKILL.md")))
+	}
+	assertRealDir(t, agents)
+	assertSymlink(t, claude, agents)
+	recorded := mustRead(t, log)
+	if !strings.Contains(recorded, "invoke mod download -json github.com/geraldthewes/parkway@main cgo= goproxy=direct\n") {
+		t.Fatalf("main was not fetched from the origin:\n%s", recorded)
+	}
+	wantInstall := "install github.com/geraldthewes/parkway/cmd/pk@" + resolved + " cgo=0 goproxy=\n"
+	if !strings.Contains(recorded, wantInstall) {
+		t.Fatalf("log = %s", recorded)
+	}
+}
+
 func TestUnsetHomeFailsBeforeInstall(t *testing.T) {
 	log := filepath.Join(t.TempDir(), "go.log")
 	env := scriptEnv(t, t.TempDir(), log, "go version go1.27.5 linux/amd64", filepath.Join(t.TempDir(), "gobin"), "", writeModuleSkill(t, skillBody))
@@ -445,7 +475,7 @@ func assertSymlink(t *testing.T, path, target string) {
 
 const stubGo = `#!/bin/sh
 set -eu
-printf 'invoke %s cgo=%s\n' "$*" "${CGO_ENABLED-}" >> "${GO_LOG:?}"
+printf 'invoke %s cgo=%s goproxy=%s\n' "$*" "${CGO_ENABLED-}" "${GOPROXY-}" >> "${GO_LOG:?}"
 cmd=$1
 shift
 case "$cmd" in
@@ -468,9 +498,13 @@ mod)
       echo "stub list failed" >&2
       exit 1
     fi
+    moddir=${STUB_MODDIR:?}
+    if [ "${GOPROXY-}" = "direct" ] && [ -n "${STUB_DIRECT_MODDIR-}" ]; then
+      moddir=$STUB_DIRECT_MODDIR
+    fi
     printf '%s\n' '{'
     printf '\t"Version": "%s",\n' "${STUB_VERSION:?}"
-    printf '\t"Dir": "%s"\n' "${STUB_MODDIR:?}"
+    printf '\t"Dir": "%s"\n' "$moddir"
     printf '%s\n' '}'
     ;;
   *)

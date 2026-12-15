@@ -6,13 +6,15 @@ The contract is [docs/spec.md](docs/spec.md). The nouns are [GLOSSARY.md](GLOSSA
 
 ## Install
 
-Linux and macOS. Go 1.27.5 or newer must already be on `PATH`.
+Linux and macOS. Go 1.27.5 or newer, and Git, must already be on `PATH`.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/geraldthewes/parkway/main/install.sh | sh
 ```
 
 This builds `pk` from the `main` branch into the Go bin directory: `GOBIN` when it is set, otherwise the first entry of `GOPATH` plus `/bin` (`~/go/bin` when `GOPATH` is unset). It installs the skill at `~/.agents/skills/pk` and links `~/.claude/skills/pk` to that directory. Claude Code, Codex, OpenCode, and Grok read one of those paths.
+
+The installer fetches `main` from GitHub. The public module proxy can keep serving an older `main` after GitHub has moved, and that snapshot can be missing the skill.
 
 ## Build
 

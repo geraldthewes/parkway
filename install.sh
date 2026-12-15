@@ -1,6 +1,6 @@
 #!/bin/sh
 # Install pk and the pk skill from the main branch.
-# Linux and macOS. Requires Go 1.27.5 or newer on PATH.
+# Linux and macOS. Requires Go 1.27.5 or newer, and Git, on PATH.
 #   curl -fsSL https://raw.githubusercontent.com/geraldthewes/parkway/main/install.sh | sh
 set -eu
 
@@ -119,9 +119,11 @@ fi
 
 # go list -m leaves Dir empty until the zip is extracted. go mod download
 # resolves main once and prints Version and Dir for that snapshot.
+# proxy.golang.org can keep serving an older main after GitHub has moved,
+# so this lookup talks to the origin. Dependencies still use the user's proxy.
 nl='
 '
-info=$(go mod download -json "${module}@main") || exit 1
+info=$(GOPROXY=direct go mod download -json "${module}@main") || exit 1
 version=$(json_string Version) || {
   printf '%s\n' 'go returned an unusable version' >&2
   exit 1
