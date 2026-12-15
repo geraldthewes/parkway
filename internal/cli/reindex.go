@@ -104,7 +104,7 @@ func reindex(home string) (result reindexResult, err error) {
 	}
 	for _, tkt := range tickets {
 		if err := ticket.WriteProjected(home, tkt); err != nil {
-			return reindexResult{}, err
+			return reindexResult{}, namedTicket(err, tkt.ID)
 		}
 	}
 	return reindexResult{tickets: len(tickets), repos: len(repos)}, nil

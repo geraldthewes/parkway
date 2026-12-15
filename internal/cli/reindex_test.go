@@ -177,6 +177,34 @@ func TestReindexIndexFailureLeavesTheHandWrittenFile(t *testing.T) {
 	}
 }
 
+func TestReindexProjectionFailureNamesTheTicket(t *testing.T) {
+	home, id := homeWithUnprojectableTicket(t)
+
+	stdout, stderr, code := runPK(t, home, "reindex")
+	if code != 1 || stdout != "" {
+		t.Fatalf("exit %d\nstdout %q\nstderr %s", code, stdout, stderr)
+	}
+	if !strings.Contains(stderr, "ticket "+id) {
+		t.Errorf("stderr = %q, want ticket %s", stderr, id)
+	}
+	if got := indexTitles(t, home); got[id] != "Retry storm" {
+		t.Errorf("index = %+v, want %s recorded", got, id)
+	}
+
+	home, id = homeWithUnprojectableTicket(t)
+	stdout, stderr, code = runPK(t, home, "--json", "reindex")
+	if code != 1 || stderr != "" {
+		t.Fatalf("json exit %d\n%s\n%s", code, stdout, stderr)
+	}
+	env := decodeEnv(t, stdout)
+	if env.Error == nil || env.Error.Code != "io" || !strings.Contains(env.Error.Message, "ticket "+id) {
+		t.Errorf("error = %+v, want io naming ticket %s", env.Error, id)
+	}
+	if got := indexTitles(t, home); got[id] != "Retry storm" {
+		t.Errorf("index = %+v, want %s recorded", got, id)
+	}
+}
+
 func TestReindexRejectsUnregisteredDirectory(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "parkway")
 	addJobforge(t, home)
@@ -597,6 +625,28 @@ func TestReindexHoldsLockForTheMutation(t *testing.T) {
 			t.Fatal("reindex did not acquire the lock")
 		}
 	}
+}
+
+// homeWithUnprojectableTicket registers a Repo and appends a create op whose
+// projection filename is longer than NAME_MAX (255). The index path still
+// fits, so reindex rebuilds the index and then fails in WriteProjected.
+func homeWithUnprojectableTicket(t *testing.T) (home, id string) {
+	t.Helper()
+	repo := strings.Repeat("a", 200)
+	slug := strings.Repeat("b", 43)
+	id = repo + "-00000001-" + slug
+	if len(id+".md") <= 255 {
+		t.Fatalf("filename length %d, want > 255", len(id+".md"))
+	}
+	home = filepath.Join(t.TempDir(), "parkway")
+	if _, stderr, code := runPK(t, home, "repo", "add", repo, "--git-url", "git@github.com:org/jobforge.git"); code != 0 {
+		t.Fatalf("add: exit %d\n%s", code, stderr)
+	}
+	recordFixture(t, home, ticketDoc{
+		ID: id, Repo: repo, Title: "Retry storm", Status: "open",
+		CreatedAt: stamp, UpdatedAt: stamp, Body: "body\n",
+	})
+	return home, id
 }
 
 func indexTitles(t *testing.T, home string) map[string]string {
