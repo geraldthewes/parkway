@@ -7,5 +7,5 @@ import (
 )
 
 func main() {
-	os.Exit(cli.Run(os.Args[1:], os.Environ(), os.Stdout, os.Stderr))
+	os.Exit(cli.RunIO(os.Args[1:], os.Environ(), os.Stdin, os.Stdout, os.Stderr))
 }

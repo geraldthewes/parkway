@@ -1,6 +1,6 @@
 # The op log is the record
 
-Status: Accepted
+Status: Accepted. [ADR 0005](0005-repo-tags-are-ops.md) amends this: the log is also the record of each Repo's Tags.
 
 ## Context
 

@@ -22,7 +22,44 @@ type Op struct {
 // project runs inside the lock. An unchanged Ticket appends nothing and leaves
 // the file alone, and still runs project. A failed projection returns the
 // Ticket so the caller can name its id.
-func Update(home, rawID string, ops []Op, project func(string) error) (tkt Ticket, err error) {
+// A new Tag spelling is invalid: Update does not create Tags.
+func Update(home, rawID string, ops []Op, project func(string) error) (Ticket, error) {
+	return UpdateAllowing(home, rawID, ops, nil, project)
+}
+
+// MissingTags reports distinct --add-tag spellings the Repo does not have,
+// in flag order. It validates ops and the Ticket before reporting any.
+func MissingTags(home, rawID string, ops []Op) ([]string, error) {
+	if err := validateOps(ops); err != nil {
+		return nil, err
+	}
+	repo, _, _, err := ParseID(rawID)
+	if err != nil {
+		return nil, pkerr.New(pkerr.Invalid, fmt.Sprintf("invalid ticket id %q", rawID))
+	}
+	repos, err := registry.Load(home)
+	if err != nil {
+		return nil, err
+	}
+	if !repoKnown(repos, repo) {
+		return nil, pkerr.New(pkerr.NotFound, fmt.Sprintf("unknown ticket %q", rawID))
+	}
+	tickets, tags, err := readFold(home, repos)
+	if err != nil {
+		return nil, err
+	}
+	if !ticketFound(tickets, rawID) {
+		return nil, pkerr.New(pkerr.NotFound, fmt.Sprintf("unknown ticket %q", rawID))
+	}
+	return missingTagSpellings(tags[repo], ops), nil
+}
+
+// UpdateAllowing appends tag_create for each distinct new spelling in allow,
+// then one Ticket update when the Ticket changed.
+// allow is the set of spellings the caller has confirmed. A new spelling
+// outside allow is invalid and appends nothing.
+// updated_at moves only when a Ticket op is appended.
+func UpdateAllowing(home, rawID string, ops []Op, allow []string, project func(string) error) (tkt Ticket, err error) {
 	if err := validateOps(ops); err != nil {
 		return Ticket{}, err
 	}
@@ -53,11 +90,7 @@ func Update(home, rawID string, ops []Op, project func(string) error) (tkt Ticke
 		}
 	}()
 
-	data, _, err := ReadLog(home)
-	if err != nil {
-		return Ticket{}, err
-	}
-	tickets, err := ReplayLog(data)
+	tickets, tags, err := readFold(home, repos)
 	if err != nil {
 		return Ticket{}, err
 	}
@@ -72,9 +105,31 @@ func Update(home, rawID string, ops []Op, project func(string) error) (tkt Ticke
 	if !found {
 		return Ticket{}, pkerr.New(pkerr.NotFound, fmt.Sprintf("unknown ticket %q", canonical))
 	}
+	allowed := make(map[string]struct{}, len(allow))
+	for _, tag := range allow {
+		allowed[tag] = struct{}{}
+	}
+	var creates []string
+	for _, tag := range missingTagSpellings(tags[repo], ops) {
+		if _, ok := allowed[tag]; !ok {
+			return Ticket{}, pkerr.New(pkerr.Invalid, fmt.Sprintf("tag %q is not on repo %q", tag, repo))
+		}
+		creates = append(creates, tag)
+	}
+	for _, tag := range creates {
+		if err = appendTag(home, repo, "tag_create", tag); err != nil {
+			if project != nil {
+				_ = project(home)
+			}
+			return Ticket{}, err
+		}
+	}
 	next := tkt
 	for _, op := range ops {
-		if err := applyField(&next, fieldName(op.Kind), op.Value); err != nil {
+		if err = applyField(&next, fieldName(op.Kind), op.Value); err != nil {
+			if len(creates) > 0 && project != nil {
+				_ = project(home)
+			}
 			return Ticket{}, err
 		}
 	}
@@ -88,6 +143,9 @@ func Update(home, rawID string, ops []Op, project func(string) error) (tkt Ticke
 	}
 	next.UpdatedAt = time.Now().UTC().Truncate(time.Second).Format(time.RFC3339)
 	if err = appendUpdate(home, next, ops); err != nil {
+		if len(creates) > 0 && project != nil {
+			_ = project(home)
+		}
 		return Ticket{}, err
 	}
 	if err = WriteProjected(home, next); err != nil {
@@ -99,6 +157,38 @@ func Update(home, rawID string, ops []Op, project func(string) error) (tkt Ticke
 		}
 	}
 	return next, nil
+}
+
+func ticketFound(tickets []Ticket, id string) bool {
+	for _, item := range tickets {
+		if item.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
+func missingTagSpellings(repoTags []string, ops []Op) []string {
+	have := make(map[string]struct{}, len(repoTags))
+	for _, tag := range repoTags {
+		have[tag] = struct{}{}
+	}
+	var out []string
+	seen := make(map[string]struct{})
+	for _, op := range ops {
+		if op.Kind != "add-tag" {
+			continue
+		}
+		if _, ok := seen[op.Value]; ok {
+			continue
+		}
+		seen[op.Value] = struct{}{}
+		if _, ok := have[op.Value]; ok {
+			continue
+		}
+		out = append(out, op.Value)
+	}
+	return out
 }
 
 func validateOps(ops []Op) error {

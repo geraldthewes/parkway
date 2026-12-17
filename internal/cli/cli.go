@@ -14,10 +14,16 @@ import (
 	"github.com/geraldthewes/parkway/internal/ticket"
 )
 
-// Run executes one pk invocation.
+// Run executes one pk invocation and never reads stdin.
 // args are the arguments after the program name.
 // env is the process environment in KEY=VALUE form.
 func Run(args []string, env []string, stdout, stderr io.Writer) int {
+	return RunIO(args, env, nil, stdout, stderr)
+}
+
+// RunIO is Run with an explicit stdin. A nil stdin is not a terminal.
+// Confirmation questions are read from stdin and written to stderr.
+func RunIO(args []string, env []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	asJSON, args := extractJSON(args)
 	if len(args) == 0 {
 		return fail(stdout, stderr, asJSON, pkerr.New(pkerr.Usage, usageText()))
@@ -34,7 +40,9 @@ func Run(args []string, env []string, stdout, stderr io.Writer) int {
 	case "reindex":
 		return runReindex(args[1:], env, stdout, stderr, asJSON)
 	case "update":
-		return runUpdate(args[1:], env, stdout, stderr, asJSON)
+		return runUpdate(args[1:], env, stdin, stdout, stderr, asJSON)
+	case "tag":
+		return runTag(args[1:], env, stdout, stderr, asJSON)
 	case "search":
 		return runSearch(args[1:], env, stdout, stderr, asJSON)
 	case "promote":
@@ -370,6 +378,9 @@ commands:
   list <repo>
   show <id>
   update <id>
+  tag create <repo> <tag>
+  tag list <repo>
+  tag delete <repo> <tag>
   search <query>
   promote <id>
   reindex

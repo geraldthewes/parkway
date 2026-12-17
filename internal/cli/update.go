@@ -1,16 +1,20 @@
 package cli
 
 import (
+	"bufio"
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"strings"
+
+	"github.com/mattn/go-isatty"
 
 	"github.com/geraldthewes/parkway/internal/pkerr"
 	"github.com/geraldthewes/parkway/internal/ticket"
 )
 
-func runUpdate(args []string, env []string, stdout, stderr io.Writer, asJSON bool) int {
+func runUpdate(args []string, env []string, stdin io.Reader, stdout, stderr io.Writer, asJSON bool) int {
 	id, ops, err := parseUpdate(args)
 	if err != nil {
 		msg := fmt.Sprintf("%s\n\n%s", err.Error(), usageText())
@@ -20,7 +24,18 @@ func runUpdate(args []string, env []string, stdout, stderr io.Writer, asJSON boo
 	if err != nil {
 		return fail(stdout, stderr, asJSON, err)
 	}
-	tkt, err := ticket.Update(home, id, ops, syncHome)
+	var allow []string
+	if hasAddTag(ops) {
+		missing, err := ticket.MissingTags(home, id, ops)
+		if err != nil {
+			return fail(stdout, stderr, asJSON, err)
+		}
+		allow, err = confirmNewTags(id, missing, stdin, stderr, asJSON)
+		if err != nil {
+			return fail(stdout, stderr, asJSON, err)
+		}
+	}
+	tkt, err := ticket.UpdateAllowing(home, id, ops, allow, syncHome)
 	if err != nil {
 		if tkt.ID != "" {
 			return fail(stdout, stderr, asJSON, namedTicket(err, tkt.ID))
@@ -32,6 +47,55 @@ func runUpdate(args []string, env []string, stdout, stderr io.Writer, asJSON boo
 	}
 	fmt.Fprintf(stdout, "%s\n", tkt.ID)
 	return 0
+}
+
+func hasAddTag(ops []ticket.Op) bool {
+	for _, op := range ops {
+		if op.Kind == "add-tag" {
+			return true
+		}
+	}
+	return false
+}
+
+func confirmNewTags(id string, missing []string, stdin io.Reader, stderr io.Writer, asJSON bool) ([]string, error) {
+	if len(missing) == 0 {
+		return nil, nil
+	}
+	repo, _, _, err := ticket.ParseID(id)
+	if err != nil {
+		return nil, pkerr.New(pkerr.Invalid, fmt.Sprintf("invalid ticket id %q", id))
+	}
+	if asJSON || !stdinIsTerminal(stdin) {
+		return nil, pkerr.New(pkerr.Invalid, fmt.Sprintf("tag %q is not on repo %q", missing[0], repo))
+	}
+	for _, tag := range missing {
+		fmt.Fprintf(stderr, "Do you want to create new tag %s yes/no\n", tag)
+		answer, err := readAnswer(stdin)
+		if err != nil {
+			return nil, err
+		}
+		if !strings.EqualFold(answer, "yes") {
+			return nil, pkerr.New(pkerr.Invalid, fmt.Sprintf("tag %q was not confirmed", tag))
+		}
+	}
+	return missing, nil
+}
+
+func stdinIsTerminal(stdin io.Reader) bool {
+	f, ok := stdin.(*os.File)
+	return ok && isatty.IsTerminal(f.Fd())
+}
+
+func readAnswer(stdin io.Reader) (string, error) {
+	if stdin == nil {
+		return "", nil
+	}
+	line, err := bufio.NewReader(stdin).ReadString('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		return "", err
+	}
+	return strings.TrimSpace(line), nil
 }
 
 func parseUpdate(args []string) (string, []ticket.Op, error) {

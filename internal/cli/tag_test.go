@@ -1,0 +1,751 @@
+package cli_test
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+	"unsafe"
+
+	"github.com/mattn/go-isatty"
+	"golang.org/x/sys/unix"
+
+	"github.com/geraldthewes/parkway/internal/cli"
+)
+
+func runIO(t *testing.T, home string, stdin io.Reader, args ...string) (string, string, int) {
+	t.Helper()
+	var stdout, stderr bytes.Buffer
+	code := cli.RunIO(args, []string{"PARKWAY_HOME=" + home}, stdin, &stdout, &stderr)
+	return stdout.String(), stderr.String(), code
+}
+
+func openPTY(t *testing.T) (*os.File, *os.File) {
+	t.Helper()
+	master, err := os.OpenFile("/dev/ptmx", os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { master.Close() })
+	var n uint32
+	if err := ioctl(master, unix.TIOCGPTN, uintptr(unsafe.Pointer(&n))); err != nil {
+		t.Fatal(err)
+	}
+	var unlock int32
+	if err := ioctl(master, unix.TIOCSPTLCK, uintptr(unsafe.Pointer(&unlock))); err != nil {
+		t.Fatal(err)
+	}
+	slave, err := os.OpenFile("/dev/pts/"+strconv.Itoa(int(n)), os.O_RDWR|unix.O_NOCTTY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { slave.Close() })
+	if !isatty.IsTerminal(slave.Fd()) {
+		t.Fatal("pty slave is not a terminal")
+	}
+	return master, slave
+}
+
+func ioctl(f *os.File, req uint, arg uintptr) error {
+	_, _, errno := unix.Syscall(unix.SYS_IOCTL, f.Fd(), uintptr(req), arg)
+	if errno != 0 {
+		return errno
+	}
+	return nil
+}
+
+func writePTY(t *testing.T, master *os.File, answer string) {
+	t.Helper()
+	if _, err := io.WriteString(master, answer); err != nil {
+		t.Fatal(err)
+	}
+	closePTYSoon(master)
+}
+
+// closePTYSoon closes master after the command has seen a terminal.
+// A later read then gets EOF instead of blocking.
+func closePTYSoon(master *os.File) {
+	go func() {
+		time.Sleep(200 * time.Millisecond)
+		master.Close()
+	}()
+}
+
+type loggedOp struct {
+	Kind    string `json:"op"`
+	Tag     string `json:"tag"`
+	ID      string `json:"id"`
+	Changes []struct {
+		Field string `json:"field"`
+		Value string `json:"value"`
+	} `json:"changes"`
+}
+
+func readOps(t *testing.T, home string) []loggedOp {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(home, "ops.jsonl"))
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := strings.TrimRight(string(raw), "\n")
+	if text == "" {
+		return nil
+	}
+	var ops []loggedOp
+	for _, line := range strings.Split(text, "\n") {
+		var op loggedOp
+		if err := json.Unmarshal([]byte(line), &op); err != nil {
+			t.Fatalf("op %q: %v", line, err)
+		}
+		ops = append(ops, op)
+	}
+	return ops
+}
+
+func countKind(ops []loggedOp, kind string) int {
+	n := 0
+	for _, op := range ops {
+		if op.Kind == kind {
+			n++
+		}
+	}
+	return n
+}
+
+func TestTagCreateListAndJSON(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "parkway")
+	addJobforge(t, home)
+
+	stdout, stderr, code := runPK(t, home, "tag", "list", "jobforge")
+	if code != 0 || stderr != "" || stdout != "" {
+		t.Fatalf("empty list stdout %q exit %d\n%s", stdout, code, stderr)
+	}
+	stdout, stderr, code = runPK(t, home, "--json", "tag", "list", "jobforge")
+	if code != 0 || stderr != "" {
+		t.Fatalf("json list exit %d\n%s\n%s", code, stdout, stderr)
+	}
+	var listed struct {
+		OK   bool `json:"ok"`
+		Data struct {
+			Tags []string `json:"tags"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &listed); err != nil {
+		t.Fatal(err)
+	}
+	if !listed.OK || listed.Data.Tags == nil || len(listed.Data.Tags) != 0 {
+		t.Fatalf("empty json list = %s", stdout)
+	}
+
+	stdout, stderr, code = runPK(t, home, "tag", "create", "jobforge", "queues")
+	if code != 0 || stderr != "" || stdout != "queues\n" {
+		t.Fatalf("create stdout %q exit %d\n%s", stdout, code, stderr)
+	}
+	stdout, stderr, code = runPK(t, home, "tag", "create", "jobforge", "queues")
+	if code != 0 || stderr != "" || stdout != "queues\n" {
+		t.Fatalf("second create stdout %q exit %d\n%s", stdout, code, stderr)
+	}
+	if got := countKind(readOps(t, home), "tag_create"); got != 1 {
+		t.Fatalf("tag_create ops = %d, want 1", got)
+	}
+
+	for _, tag := range []string{"queue", "Queue", "broker"} {
+		if _, stderr, code := runPK(t, home, "tag", "create", "jobforge", tag); code != 0 {
+			t.Fatalf("create %s exit %d\n%s", tag, code, stderr)
+		}
+	}
+	stdout, stderr, code = runPK(t, home, "tag", "list", "jobforge")
+	const want = "Queue\nbroker\nqueue\nqueues\n"
+	if code != 0 || stderr != "" || stdout != want {
+		t.Fatalf("list = %q, want %q\n%s", stdout, want, stderr)
+	}
+
+	stdout, stderr, code = runPK(t, home, "--json", "tag", "create", "jobforge", "storm")
+	if code != 0 || stderr != "" {
+		t.Fatalf("json create exit %d\n%s\n%s", code, stdout, stderr)
+	}
+	var created struct {
+		OK   bool `json:"ok"`
+		Data struct {
+			Tag string `json:"tag"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &created); err != nil {
+		t.Fatal(err)
+	}
+	if !created.OK || created.Data.Tag != "storm" {
+		t.Fatalf("json create = %s", stdout)
+	}
+
+	stdout, stderr, code = runPK(t, home, "tag", "create", "jobforge", " ")
+	if code != 0 || stderr != "" || stdout != " \n" {
+		t.Fatalf("space tag stdout %q exit %d\n%s", stdout, code, stderr)
+	}
+
+	stdout, stderr, code = runPK(t, home, "tag", "create", "jobforge", "")
+	if code != 1 || stdout != "" || !strings.Contains(stderr, "invalid tag") {
+		t.Fatalf("empty tag exit %d\nstdout %q\n%s", code, stdout, stderr)
+	}
+	stdout, stderr, code = runPK(t, home, "tag", "create", "jobforge", "bad\ntag")
+	if code != 1 || stdout != "" || !strings.Contains(stderr, "invalid tag") {
+		t.Fatalf("newline tag exit %d\nstdout %q\n%s", code, stdout, stderr)
+	}
+}
+
+func TestTagCreateRejectsUnknownRepo(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "parkway")
+	stdout, stderr, code := runPK(t, home, "tag", "create", "missing", "queues")
+	if code != 1 || stdout != "" || !strings.Contains(stderr, "unknown repo") {
+		t.Fatalf("stdout %q exit %d\n%s", stdout, code, stderr)
+	}
+	if _, err := os.Stat(home); !os.IsNotExist(err) {
+		t.Fatalf("unknown repo created PARKWAY_HOME: %v", err)
+	}
+	stdout, stderr, code = runPK(t, home, "tag", "create", "job-forge", "queues")
+	if code != 1 || stdout != "" || !strings.Contains(stderr, "invalid repo id") {
+		t.Fatalf("invalid repo exit %d\n%s", code, stderr)
+	}
+	if _, err := os.Stat(home); !os.IsNotExist(err) {
+		t.Fatalf("invalid repo created PARKWAY_HOME: %v", err)
+	}
+}
+
+func TestTagCommandsUsage(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "parkway")
+	cases := [][]string{
+		{"tag"},
+		{"tag", "create"},
+		{"tag", "create", "jobforge"},
+		{"tag", "create", "jobforge", "queues", "extra"},
+		{"tag", "create", "jobforge", "queues", "--force"},
+		{"tag", "list"},
+		{"tag", "list", "jobforge", "extra"},
+		{"tag", "delete"},
+		{"tag", "delete", "jobforge"},
+		{"tag", "nope"},
+	}
+	for _, args := range cases {
+		stdout, stderr, code := runPK(t, home, args...)
+		if code != 2 || stdout != "" || !strings.Contains(stderr, "usage:") {
+			t.Fatalf("%v exit %d\nstdout %q\n%s", args, code, stdout, stderr)
+		}
+	}
+	if _, err := os.Stat(home); !os.IsNotExist(err) {
+		t.Fatalf("usage created PARKWAY_HOME: %v", err)
+	}
+}
+
+func TestTagDeleteRefusesLiveTicketsAndKeepsOldSpellings(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "parkway")
+	addJobforge(t, home)
+	const id = "jobforge-00000001-ticket"
+	writeTicket(t, home, ticketDoc{
+		ID: id, Repo: "jobforge", Title: "Retry storm", Status: "open",
+		CreatedAt: stamp, UpdatedAt: stamp, Body: "body\n",
+	})
+	if _, stderr, code := runPK(t, home, "tag", "create", "jobforge", "queues"); code != 0 {
+		t.Fatalf("create exit %d\n%s", code, stderr)
+	}
+	if _, stderr, code := runPK(t, home, "update", id, "--add-tag", "queues"); code != 0 {
+		t.Fatalf("add exit %d\n%s", code, stderr)
+	}
+
+	stdout, stderr, code := runPK(t, home, "tag", "delete", "jobforge", "queues")
+	if code != 1 || stdout != "" || !strings.Contains(stderr, "open or in-progress") {
+		t.Fatalf("open delete stdout %q exit %d\n%s", stdout, code, stderr)
+	}
+	if _, stderr, code := runPK(t, home, "update", id, "--status", "in-progress"); code != 0 {
+		t.Fatalf("in-progress exit %d\n%s", code, stderr)
+	}
+	stdout, stderr, code = runPK(t, home, "--json", "tag", "delete", "jobforge", "queues")
+	if code != 1 || stderr != "" {
+		t.Fatalf("json delete exit %d\n%s\n%s", code, stdout, stderr)
+	}
+	env := decodeEnv(t, stdout)
+	if env.Error == nil || env.Error.Code != "conflict" {
+		t.Fatalf("error = %+v", env.Error)
+	}
+	if got := countKind(readOps(t, home), "tag_delete"); got != 0 {
+		t.Fatalf("tag_delete ops = %d, want 0", got)
+	}
+
+	if _, stderr, code := runPK(t, home, "update", id, "--status", "completed"); code != 0 {
+		t.Fatalf("completed exit %d\n%s", code, stderr)
+	}
+	stdout, stderr, code = runPK(t, home, "tag", "delete", "jobforge", "queues")
+	if code != 0 || stderr != "" || stdout != "queues\n" {
+		t.Fatalf("delete stdout %q exit %d\n%s", stdout, code, stderr)
+	}
+	if got := countKind(readOps(t, home), "tag_delete"); got != 1 {
+		t.Fatalf("tag_delete ops = %d, want 1", got)
+	}
+	stdout, stderr, code = runPK(t, home, "tag", "list", "jobforge")
+	if code != 0 || stderr != "" || stdout != "" {
+		t.Fatalf("list after delete = %q exit %d\n%s", stdout, code, stderr)
+	}
+	stdout, stderr, code = runPK(t, home, "list", "jobforge", "--status", "completed", "--tag", "queues")
+	if code != 0 || stderr != "" || !strings.Contains(stdout, id+"\tcompleted\t") {
+		t.Fatalf("completed list = %q exit %d\n%s", stdout, code, stderr)
+	}
+	if tags := showTicket(t, home, id).Tags; len(tags) != 1 || tags[0] != "queues" {
+		t.Fatalf("tags after delete = %v", tags)
+	}
+
+	if _, stderr, code := runPK(t, home, "update", id, "--status", "open"); code != 0 {
+		t.Fatalf("reopen exit %d\n%s", code, stderr)
+	}
+	if tags := showTicket(t, home, id).Tags; len(tags) != 1 || tags[0] != "queues" {
+		t.Fatalf("tags after reopen = %v", tags)
+	}
+	stdout, stderr, code = runPK(t, home, "tag", "list", "jobforge")
+	if stdout != "" || code != 0 {
+		t.Fatalf("list after reopen = %q exit %d", stdout, code)
+	}
+	stdout, stderr, code = runPK(t, home, "tag", "delete", "jobforge", "queues")
+	if code != 1 || stdout != "" || !strings.Contains(stderr, "not on repo") {
+		t.Fatalf("second delete stdout %q exit %d\n%s", stdout, code, stderr)
+	}
+	stdout, stderr, code = runPK(t, home, "list", "jobforge", "--tag", "queues")
+	if code != 0 || !strings.Contains(stdout, id+"\topen\t") {
+		t.Fatalf("open list = %q exit %d\n%s", stdout, code, stderr)
+	}
+}
+
+func TestTagDeleteMissingWritesNothing(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "parkway")
+	addJobforge(t, home)
+	stdout, stderr, code := runPK(t, home, "tag", "delete", "jobforge", "queues")
+	if code != 1 || stdout != "" || !strings.Contains(stderr, "not on repo") {
+		t.Fatalf("stdout %q exit %d\n%s", stdout, code, stderr)
+	}
+	if _, err := os.Stat(filepath.Join(home, "ops.jsonl")); !os.IsNotExist(err) {
+		t.Fatalf("missing delete appended an op: %v", err)
+	}
+}
+
+func TestTagDeleteIgnoresAnotherRepo(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "parkway")
+	addJobforge(t, home)
+	if _, stderr, code := runPK(t, home, "repo", "add", "other", "--git-url", "https://github.com/org/other.git"); code != 0 {
+		t.Fatalf("repo add exit %d\n%s", code, stderr)
+	}
+	writeTicket(t, home, ticketDoc{
+		ID: "other-00000001-ticket", Repo: "other", Title: "Other", Status: "open",
+		Tags: []string{"queues"}, CreatedAt: stamp, UpdatedAt: stamp, Body: "body\n",
+	})
+	for _, repo := range []string{"jobforge", "other"} {
+		if _, stderr, code := runPK(t, home, "tag", "create", repo, "queues"); code != 0 {
+			t.Fatalf("create %s exit %d\n%s", repo, code, stderr)
+		}
+	}
+	stdout, stderr, code := runPK(t, home, "tag", "delete", "jobforge", "queues")
+	if code != 0 || stderr != "" || stdout != "queues\n" {
+		t.Fatalf("delete stdout %q exit %d\n%s", stdout, code, stderr)
+	}
+	stdout, stderr, code = runPK(t, home, "tag", "list", "other")
+	if code != 0 || stdout != "queues\n" {
+		t.Fatalf("other list = %q exit %d\n%s", stdout, code, stderr)
+	}
+}
+
+func TestUpdateAddTagWithoutATerminalWritesNothing(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "parkway")
+	addJobforge(t, home)
+	const id = "jobforge-00000001-ticket"
+	writeTicket(t, home, ticketDoc{
+		ID: id, Repo: "jobforge", Title: "Retry storm", Status: "open",
+		CreatedAt: stamp, UpdatedAt: stamp, Body: "body\n",
+	})
+	before := string(mustRead(t, filepath.Join(home, "ops.jsonl")))
+	stdout, stderr, code := runPK(t, home, "update", id, "--status", "in-progress", "--add-tag", "queues")
+	if code != 1 || stdout != "" || !strings.Contains(stderr, `tag "queues" is not on repo "jobforge"`) {
+		t.Fatalf("stdout %q exit %d\n%s", stdout, code, stderr)
+	}
+	got := showTicket(t, home, id)
+	if got.Status != "open" || len(got.Tags) != 0 {
+		t.Fatalf("ticket = %+v", got)
+	}
+	if string(mustRead(t, filepath.Join(home, "ops.jsonl"))) != before {
+		t.Fatal("invalid add-tag appended an op")
+	}
+}
+
+func TestUpdateAddTagOnATerminal(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "parkway")
+	addJobforge(t, home)
+	const id = "jobforge-00000001-ticket"
+	writeTicket(t, home, ticketDoc{
+		ID: id, Repo: "jobforge", Title: "Retry storm", Status: "open",
+		CreatedAt: stamp, UpdatedAt: stamp, Body: "body\n",
+	})
+	before := string(mustRead(t, filepath.Join(home, "ops.jsonl")))
+
+	master, slave := openPTY(t)
+	writePTY(t, master, "no\n")
+	stdout, stderr, code := runIO(t, home, slave, "update", id, "--status", "closed", "--add-tag", "queues")
+	if code != 1 || stdout != "" || !strings.Contains(stderr, "Do you want to create new tag queues yes/no\n") || !strings.Contains(stderr, "was not confirmed") {
+		t.Fatalf("no stdout %q exit %d\nstderr %q", stdout, code, stderr)
+	}
+	got := showTicket(t, home, id)
+	if got.Status != "open" || len(got.Tags) != 0 {
+		t.Fatalf("after no: %+v", got)
+	}
+	if string(mustRead(t, filepath.Join(home, "ops.jsonl"))) != before {
+		t.Fatal("no appended an op")
+	}
+
+	master, slave = openPTY(t)
+	writePTY(t, master, "yes\n")
+	stdout, stderr, code = runIO(t, home, slave, "update", id, "--add-tag", "queues")
+	if code != 0 || stderr != "Do you want to create new tag queues yes/no\n" || stdout != id+"\n" {
+		t.Fatalf("yes stdout %q exit %d\nstderr %q", stdout, code, stderr)
+	}
+	got = showTicket(t, home, id)
+	if got.Status != "open" || len(got.Tags) != 1 || got.Tags[0] != "queues" {
+		t.Fatalf("after yes: %+v", got)
+	}
+	if countKind(readOps(t, home), "tag_create") != 1 {
+		t.Fatal("yes did not append one tag_create")
+	}
+
+	master, slave = openPTY(t)
+	writePTY(t, master, "yes\n")
+	stdout, stderr, code = runIO(t, home, slave, "update", id, "--add-tag", "broker", "--add-tag", "broker")
+	if code != 0 || stdout != id+"\n" || stderr != "Do you want to create new tag broker yes/no\n" {
+		t.Fatalf("duplicate ask stdout %q exit %d\nstderr %q", stdout, code, stderr)
+	}
+	if countKind(readOps(t, home), "tag_create") != 2 {
+		t.Fatal("duplicate spelling appended more than one tag_create")
+	}
+
+	master, slave = openPTY(t)
+	writePTY(t, master, "YES\n")
+	stdout, stderr, code = runIO(t, home, slave, "update", id, "--add-tag", "Queue")
+	if code != 0 || stdout != id+"\n" {
+		t.Fatalf("YES stdout %q exit %d\n%s", stdout, code, stderr)
+	}
+
+	master, slave = openPTY(t)
+	writePTY(t, master, "yes\n")
+	logBefore := string(mustRead(t, filepath.Join(home, "ops.jsonl")))
+	stdout, stderr, code = runIO(t, home, slave, "update", id, "--status", "in-progress", "--add-tag", "left", "--add-tag", "right")
+	if code != 1 || stdout != "" {
+		t.Fatalf("one yes stdout %q exit %d\n%s", stdout, code, stderr)
+	}
+	if !strings.Contains(stderr, "Do you want to create new tag left yes/no\n") || !strings.Contains(stderr, "Do you want to create new tag right yes/no\n") {
+		t.Fatalf("stderr = %q", stderr)
+	}
+	got = showTicket(t, home, id)
+	if got.Status != "open" {
+		t.Fatalf("status after one yes = %s", got.Status)
+	}
+	if string(mustRead(t, filepath.Join(home, "ops.jsonl"))) != logBefore {
+		t.Fatal("one yes appended an op")
+	}
+
+	master, slave = openPTY(t)
+	writePTY(t, master, "yes\nyes\n")
+	stdout, stderr, code = runIO(t, home, slave, "update", id, "--status", "in-progress", "--add-tag", "left", "--add-tag", "right")
+	if code != 0 || stdout != id+"\n" {
+		t.Fatalf("two yes stdout %q exit %d\n%s", stdout, code, stderr)
+	}
+	const questions = "Do you want to create new tag left yes/no\nDo you want to create new tag right yes/no\n"
+	if stderr != questions {
+		t.Fatalf("stderr = %q", stderr)
+	}
+	ops := readOps(t, home)
+	if len(ops) < 3 {
+		t.Fatalf("ops = %+v", ops)
+	}
+	tail := ops[len(ops)-3:]
+	if tail[0].Kind != "tag_create" || tail[0].Tag != "left" || tail[0].ID != "" {
+		t.Fatalf("first tail = %+v", tail[0])
+	}
+	if tail[1].Kind != "tag_create" || tail[1].Tag != "right" || tail[1].ID != "" {
+		t.Fatalf("second tail = %+v", tail[1])
+	}
+	if tail[2].Kind != "update" || tail[2].ID != id {
+		t.Fatalf("update = %+v", tail[2])
+	}
+	wantChanges := []string{"status=in-progress", "add_tag=left", "add_tag=right"}
+	var gotChanges []string
+	for _, change := range tail[2].Changes {
+		gotChanges = append(gotChanges, change.Field+"="+change.Value)
+	}
+	if strings.Join(gotChanges, ",") != strings.Join(wantChanges, ",") {
+		t.Fatalf("changes = %v", gotChanges)
+	}
+	got = showTicket(t, home, id)
+	if got.Status != "in-progress" || strings.Join(got.Tags, ",") != "queues,broker,Queue,left,right" {
+		t.Fatalf("after two yes: %+v", got)
+	}
+}
+
+func TestUpdateAddTagJSONOnATerminalDoesNotAsk(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "parkway")
+	addJobforge(t, home)
+	const id = "jobforge-00000001-ticket"
+	writeTicket(t, home, ticketDoc{
+		ID: id, Repo: "jobforge", Title: "Retry storm", Status: "open",
+		CreatedAt: stamp, UpdatedAt: stamp, Body: "body\n",
+	})
+	master, slave := openPTY(t)
+	var stdout, stderr string
+	var code int
+	done := make(chan struct{})
+	go func() {
+		stdout, stderr, code = runIO(t, home, slave, "--json", "update", id, "--add-tag", "queues")
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		master.Close()
+		<-done
+		t.Fatal("--json read stdin")
+	}
+	if code != 1 || stderr != "" {
+		t.Fatalf("exit %d\n%s\n%s", code, stdout, stderr)
+	}
+	env := decodeEnv(t, stdout)
+	if env.Error == nil || env.Error.Code != "invalid" || strings.Contains(stdout, "Do you want") {
+		t.Fatalf("error = %+v\n%s", env.Error, stdout)
+	}
+	if countKind(readOps(t, home), "tag_create") != 0 {
+		t.Fatal("--json appended tag_create")
+	}
+}
+
+func TestUpdateAddTagOfAnExistingTagDoesNotAsk(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "parkway")
+	addJobforge(t, home)
+	const id = "jobforge-00000001-ticket"
+	writeTicket(t, home, ticketDoc{
+		ID: id, Repo: "jobforge", Title: "Retry storm", Status: "open",
+		CreatedAt: stamp, UpdatedAt: stamp, Body: "body\n",
+	})
+	if _, stderr, code := runPK(t, home, "tag", "create", "jobforge", "queues"); code != 0 {
+		t.Fatalf("create exit %d\n%s", code, stderr)
+	}
+	master, slave := openPTY(t)
+	var stdout, stderr string
+	var code int
+	done := make(chan struct{})
+	go func() {
+		stdout, stderr, code = runIO(t, home, slave, "update", id, "--add-tag", "queues")
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		master.Close()
+		<-done
+		t.Fatal("existing tag read stdin")
+	}
+	if code != 0 || stderr != "" || stdout != id+"\n" {
+		t.Fatalf("stdout %q exit %d\n%s", stdout, code, stderr)
+	}
+	if tags := showTicket(t, home, id).Tags; len(tags) != 1 || tags[0] != "queues" {
+		t.Fatalf("tags = %v", tags)
+	}
+}
+
+func TestUpdateCreatingATagLeavesUpdatedAtWhenTheTicketDoesNotChange(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "parkway")
+	addJobforge(t, home)
+	const id = "jobforge-00000001-ticket"
+	writeTicket(t, home, ticketDoc{
+		ID: id, Repo: "jobforge", Title: "Retry storm", Status: "open",
+		Tags: []string{"queues"}, CreatedAt: stamp, UpdatedAt: stamp, Body: "body\n",
+	})
+	before := showTicket(t, home, id)
+	updates := countKind(readOps(t, home), "update")
+	master, slave := openPTY(t)
+	writePTY(t, master, "yes\n")
+	stdout, stderr, code := runIO(t, home, slave, "update", id, "--add-tag", "queues")
+	if code != 0 || stdout != id+"\n" || stderr != "Do you want to create new tag queues yes/no\n" {
+		t.Fatalf("stdout %q exit %d\nstderr %q", stdout, code, stderr)
+	}
+	got := showTicket(t, home, id)
+	if got.UpdatedAt != before.UpdatedAt || strings.Join(got.Tags, ",") != "queues" {
+		t.Fatalf("ticket = %+v, before updated_at %s", got, before.UpdatedAt)
+	}
+	if countKind(readOps(t, home), "update") != updates {
+		t.Fatal("unchanged ticket appended an update")
+	}
+	if countKind(readOps(t, home), "tag_create") != 1 {
+		t.Fatal("missing tag_create")
+	}
+
+	master, slave = openPTY(t)
+	writePTY(t, master, "yes\n")
+	stdout, stderr, code = runIO(t, home, slave, "update", id, "--add-tag", "gone", "--remove-tag", "gone")
+	if code != 0 || stdout != id+"\n" {
+		t.Fatalf("add/remove stdout %q exit %d\n%s", stdout, code, stderr)
+	}
+	got = showTicket(t, home, id)
+	if got.UpdatedAt != stamp || strings.Join(got.Tags, ",") != "queues" {
+		t.Fatalf("after add/remove = %+v", got)
+	}
+	stdout, stderr, code = runPK(t, home, "tag", "list", "jobforge")
+	if stdout != "gone\nqueues\n" {
+		t.Fatalf("list = %q\n%s", stdout, stderr)
+	}
+}
+
+func TestRemoveTagDoesNotDeleteTheRepoTag(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "parkway")
+	addJobforge(t, home)
+	const id = "jobforge-00000001-ticket"
+	writeTicket(t, home, ticketDoc{
+		ID: id, Repo: "jobforge", Title: "Retry storm", Status: "open",
+		CreatedAt: stamp, UpdatedAt: stamp, Body: "body\n",
+	})
+	if _, stderr, code := runPK(t, home, "tag", "create", "jobforge", "queues"); code != 0 {
+		t.Fatalf("create exit %d\n%s", code, stderr)
+	}
+	if _, stderr, code := runPK(t, home, "update", id, "--add-tag", "queues"); code != 0 {
+		t.Fatalf("add exit %d\n%s", code, stderr)
+	}
+	if _, stderr, code := runPK(t, home, "update", id, "--remove-tag", "queues"); code != 0 {
+		t.Fatalf("remove exit %d\n%s", code, stderr)
+	}
+	stdout, stderr, code := runPK(t, home, "tag", "list", "jobforge")
+	if code != 0 || stdout != "queues\n" {
+		t.Fatalf("list = %q exit %d\n%s", stdout, code, stderr)
+	}
+	if countKind(readOps(t, home), "tag_delete") != 0 {
+		t.Fatal("remove-tag appended tag_delete")
+	}
+	if tags := showTicket(t, home, id).Tags; len(tags) != 0 {
+		t.Fatalf("tags = %v", tags)
+	}
+}
+
+func TestReindexRebuildsTagsAndDoesNotInventThem(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "parkway")
+	addJobforge(t, home)
+	const id = "jobforge-00000001-ticket"
+	writeTicket(t, home, ticketDoc{
+		ID: id, Repo: "jobforge", Title: "Retry storm", Status: "open",
+		Tags: []string{"queue"}, CreatedAt: stamp, UpdatedAt: stamp, Body: "body\n",
+	})
+	stdout, stderr, code := runPK(t, home, "tag", "list", "jobforge")
+	if code != 0 || stdout != "" {
+		t.Fatalf("list before = %q exit %d\n%s", stdout, code, stderr)
+	}
+	if _, stderr, code := runPK(t, home, "reindex"); code != 0 {
+		t.Fatalf("reindex exit %d\n%s", code, stderr)
+	}
+	stdout, stderr, code = runPK(t, home, "tag", "list", "jobforge")
+	if code != 0 || stdout != "" {
+		t.Fatalf("list after reindex = %q exit %d\n%s", stdout, code, stderr)
+	}
+	stdout, stderr, code = runPK(t, home, "list", "jobforge", "--tag", "queue")
+	if code != 0 || !strings.Contains(stdout, id+"\t") {
+		t.Fatalf("ticket list = %q exit %d\n%s", stdout, code, stderr)
+	}
+	if _, stderr, code := runPK(t, home, "tag", "create", "jobforge", "kept"); code != 0 {
+		t.Fatalf("create exit %d\n%s", code, stderr)
+	}
+	if err := os.Remove(filepath.Join(home, "index.sqlite")); err != nil {
+		t.Fatal(err)
+	}
+	if _, stderr, code := runPK(t, home, "reindex"); code != 0 {
+		t.Fatalf("second reindex exit %d\n%s", code, stderr)
+	}
+	stdout, stderr, code = runPK(t, home, "tag", "list", "jobforge")
+	if code != 0 || stdout != "kept\n" {
+		t.Fatalf("list after rebuild = %q exit %d\n%s", stdout, code, stderr)
+	}
+}
+
+func TestUnregisteredTagOpDoesNotReplaceTheIndex(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "parkway")
+	addJobforge(t, home)
+	const id = "jobforge-00000001-ticket"
+	writeTicket(t, home, ticketDoc{
+		ID: id, Repo: "jobforge", Title: "Kept", Status: "open",
+		CreatedAt: stamp, UpdatedAt: stamp, Body: "body\n",
+	})
+	if _, stderr, code := runPK(t, home, "list", "jobforge"); code != 0 {
+		t.Fatalf("list exit %d\n%s", code, stderr)
+	}
+	appendRawOp(t, home, `{"v":1,"op_id":"01ARZ3NDEKTSV4RRFFQ69G5FAV","at":"2026-12-17T14:00:00Z","actor":"00000000000000000000000000","repo":"other","op":"tag_create","tag":"queue"}`)
+	stdout, stderr, code := runPK(t, home, "--json", "list", "jobforge")
+	if code != 1 || stderr != "" {
+		t.Fatalf("exit %d\n%s\n%s", code, stdout, stderr)
+	}
+	env := decodeEnv(t, stdout)
+	if env.Error == nil || env.Error.Code != "parse" || !strings.Contains(env.Error.Message, "not registered") {
+		t.Fatalf("error = %+v", env.Error)
+	}
+	if got := indexTitles(t, home); got[id] != "Kept" {
+		t.Fatalf("index = %+v", got)
+	}
+
+	home = filepath.Join(t.TempDir(), "parkway")
+	addJobforge(t, home)
+	writeTicket(t, home, ticketDoc{
+		ID: id, Repo: "jobforge", Title: "Kept", Status: "open",
+		CreatedAt: stamp, UpdatedAt: stamp, Body: "body\n",
+	})
+	if _, stderr, code := runPK(t, home, "list", "jobforge"); code != 0 {
+		t.Fatalf("list exit %d\n%s", code, stderr)
+	}
+	appendRawOp(t, home, `{"v":1,"op_id":"01ARZ3NDEKTSV4RRFFQ69G5FAV","at":"2026-12-17T14:00:00Z","actor":"00000000000000000000000000","repo":"jobforge","id":"jobforge-00000001-ticket","op":"tag_create","tag":"queue"}`)
+	stdout, stderr, code = runPK(t, home, "--json", "tag", "list", "jobforge")
+	if code != 1 || stderr != "" {
+		t.Fatalf("id op exit %d\n%s\n%s", code, stdout, stderr)
+	}
+	env = decodeEnv(t, stdout)
+	if env.Error == nil || env.Error.Code != "parse" || !strings.Contains(env.Error.Message, "includes id") {
+		t.Fatalf("error = %+v", env.Error)
+	}
+	if got := indexTitles(t, home); got[id] != "Kept" {
+		t.Fatalf("index = %+v", got)
+	}
+}
+
+func TestTagCreateOnATerminalDoesNotAsk(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "parkway")
+	addJobforge(t, home)
+	master, slave := openPTY(t)
+	var stdout, stderr string
+	var code int
+	done := make(chan struct{})
+	go func() {
+		stdout, stderr, code = runIO(t, home, slave, "tag", "create", "jobforge", "queues")
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		master.Close()
+		<-done
+		t.Fatal("pk tag create read stdin")
+	}
+	if code != 0 || stderr != "" || stdout != "queues\n" {
+		t.Fatalf("stdout %q exit %d\n%s", stdout, code, stderr)
+	}
+}
+
+func appendRawOp(t *testing.T, home, line string) {
+	t.Helper()
+	f, err := os.OpenFile(filepath.Join(home, "ops.jsonl"), os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if _, err := f.WriteString(line + "\n"); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"sort"
 	"strings"
 	"syscall"
 	"time"
@@ -39,8 +40,9 @@ type logOp struct {
 	At      string      `json:"at"`
 	Actor   string      `json:"actor"`
 	Repo    string      `json:"repo"`
-	ID      string      `json:"id"`
+	ID      string      `json:"id,omitempty"`
 	Kind    string      `json:"op"`
+	Tag     string      `json:"tag,omitempty"`
 	Title   *string     `json:"title,omitempty"`
 	Body    *string     `json:"body,omitempty"`
 	Status  *string     `json:"status,omitempty"`
@@ -93,10 +95,21 @@ func ReadLog(home string) ([]byte, LogSig, error) {
 
 // ReplayLog folds complete ops into Tickets.
 // A trailing partial line, one with no newline, is ignored.
+// Tag ops are folded and do not create Tickets. ReplayLog does not
+// check that a Tag op's Repo is registered.
 func ReplayLog(data []byte) ([]Ticket, error) {
+	tickets, _, err := Fold(data, nil)
+	return tickets, err
+}
+
+// Fold replays complete ops into Tickets and each Repo's current Tags.
+// registered is the set of Repo ids. Nil skips the unregistered-Repo check.
+// An empty set rejects every Tag op. Tag slices are in byte order.
+// A Repo with no current Tag is omitted.
+func Fold(data []byte, registered map[string]struct{}) ([]Ticket, map[string][]string, error) {
 	data = completePrefix(data)
 	if len(data) == 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
 	lines := bytes.Split(data, []byte("\n"))
 	if len(lines) > 0 && len(lines[len(lines)-1]) == 0 {
@@ -104,19 +117,41 @@ func ReplayLog(data []byte) ([]Ticket, error) {
 	}
 	out := make([]Ticket, 0)
 	index := make(map[string]int, len(lines))
+	presence := make(map[string]map[string]bool)
 	for i, line := range lines {
 		if len(line) == 0 {
-			return nil, logParse(i+1, "empty line")
+			return nil, nil, logParse(i+1, "empty line")
 		}
 		op, err := decodeOp(line)
 		if err != nil {
-			return nil, logParse(i+1, err.Error())
+			return nil, nil, logParse(i+1, err.Error())
 		}
-		if err := applyOp(&out, index, op); err != nil {
-			return nil, logParse(i+1, err.Error())
+		if err := applyOp(&out, index, presence, registered, op); err != nil {
+			return nil, nil, logParse(i+1, err.Error())
 		}
 	}
-	return out, nil
+	return out, currentTags(presence), nil
+}
+
+func currentTags(presence map[string]map[string]bool) map[string][]string {
+	out := make(map[string][]string)
+	for repo, set := range presence {
+		names := make([]string, 0, len(set))
+		for tag, on := range set {
+			if on {
+				names = append(names, tag)
+			}
+		}
+		if len(names) == 0 {
+			continue
+		}
+		sort.Strings(names)
+		out[repo] = names
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 // WriteProjected renders tkt to issues/<repo>/<id>.md.
@@ -173,14 +208,50 @@ func decodeOp(line []byte) (logOp, error) {
 	if !stampPattern.MatchString(op.At) {
 		return logOp{}, fmt.Errorf("time %q", op.At)
 	}
-	repo, _, _, err := ParseID(op.ID)
-	if err != nil || repo != op.Repo {
-		return logOp{}, fmt.Errorf("id %q", op.ID)
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(line, &raw); err != nil {
+		return logOp{}, err
 	}
-	return op, nil
+	_, hasID := raw["id"]
+	_, hasTag := raw["tag"]
+	switch op.Kind {
+	case "tag_create", "tag_delete":
+		if hasID {
+			return logOp{}, errors.New("tag op includes id")
+		}
+		if !hasTag {
+			return logOp{}, errors.New("tag op missing tag")
+		}
+		if op.Tag == "" || strings.ContainsAny(op.Tag, "\r\n") {
+			return logOp{}, fmt.Errorf("invalid tag %q", op.Tag)
+		}
+		if !validRepoID(op.Repo) {
+			return logOp{}, fmt.Errorf("repo %q", op.Repo)
+		}
+		for _, key := range []string{"title", "body", "status", "changes"} {
+			if _, ok := raw[key]; ok {
+				return logOp{}, errors.New("tag op fields")
+			}
+		}
+		return op, nil
+	case "create", "update":
+		if hasTag {
+			return logOp{}, errors.New("ticket op includes tag")
+		}
+		if !hasID {
+			return logOp{}, fmt.Errorf("id %q", op.ID)
+		}
+		repo, _, _, err := ParseID(op.ID)
+		if err != nil || repo != op.Repo {
+			return logOp{}, fmt.Errorf("id %q", op.ID)
+		}
+		return op, nil
+	default:
+		return op, nil
+	}
 }
 
-func applyOp(out *[]Ticket, index map[string]int, op logOp) error {
+func applyOp(out *[]Ticket, index map[string]int, presence map[string]map[string]bool, registered map[string]struct{}, op logOp) error {
 	switch op.Kind {
 	case "create":
 		if _, ok := index[op.ID]; ok {
@@ -226,6 +297,19 @@ func applyOp(out *[]Ticket, index map[string]int, op logOp) error {
 		}
 		tkt.UpdatedAt = op.At
 		(*out)[pos] = tkt
+		return nil
+	case "tag_create", "tag_delete":
+		if registered != nil {
+			if _, ok := registered[op.Repo]; !ok {
+				return fmt.Errorf("repo %q is not registered", op.Repo)
+			}
+		}
+		set := presence[op.Repo]
+		if set == nil {
+			set = make(map[string]bool)
+			presence[op.Repo] = set
+		}
+		set[op.Tag] = op.Kind == "tag_create"
 		return nil
 	default:
 		return fmt.Errorf("op %q", op.Kind)
@@ -299,7 +383,11 @@ func loggedIDs(home string) (map[string]struct{}, error) {
 	if err != nil {
 		return nil, err
 	}
-	tickets, err := ReplayLog(data)
+	registered, err := RegisteredRepos(home)
+	if err != nil {
+		return nil, err
+	}
+	tickets, _, err := Fold(data, registered)
 	if err != nil {
 		return nil, err
 	}
@@ -444,5 +532,25 @@ func appendUpdate(home string, tkt Ticket, ops []Op) error {
 		ID:      tkt.ID,
 		Kind:    "update",
 		Changes: changes,
+	})
+}
+
+func appendTag(home, repo, kind, tag string) error {
+	actor, err := ensureActor(home)
+	if err != nil {
+		return err
+	}
+	opID, err := newULID()
+	if err != nil {
+		return err
+	}
+	return appendOp(home, logOp{
+		V:     1,
+		OpID:  opID,
+		At:    time.Now().UTC().Truncate(time.Second).Format(time.RFC3339),
+		Actor: actor,
+		Repo:  repo,
+		Kind:  kind,
+		Tag:   tag,
 	})
 }
