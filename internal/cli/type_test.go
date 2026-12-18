@@ -22,8 +22,25 @@ func TestUpdateTypeAppendsAnOp(t *testing.T) {
 		t.Fatalf("ops.jsonl = %s, want the create op kept", logText)
 	}
 	appended := strings.TrimPrefix(logText, before)
-	if !strings.Contains(appended, `"op":"update"`) || !strings.Contains(appended, `"field":"type","value":"feat"`) {
-		t.Fatalf("appended op = %s", appended)
+	var updates int
+	for _, line := range strings.Split(strings.TrimRight(appended, "\n"), "\n") {
+		var op struct {
+			Kind    string `json:"op"`
+			Changes []struct {
+				Field string `json:"field"`
+				Value string `json:"value"`
+			} `json:"changes"`
+		}
+		if err := json.Unmarshal([]byte(line), &op); err != nil {
+			t.Fatalf("op %q: %v", line, err)
+		}
+		updates++
+		if op.Kind != "update" || len(op.Changes) != 1 || op.Changes[0].Field != "type" || op.Changes[0].Value != "feat" {
+			t.Fatalf("op = %+v", op)
+		}
+	}
+	if updates != 1 {
+		t.Fatalf("update ops = %d, want 1\n%s", updates, appended)
 	}
 	got := showType(t, home, id)
 	if got == nil || *got != "feat" {
