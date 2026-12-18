@@ -31,4 +31,4 @@ Change a **Ticket** with `pk update`. `pk show` rewrites the Markdown file from 
    - Promote: `pk promote <id> --json`. This prints a payload and writes nothing. After an external tracker accepts it, record the reference with `pk update <id> --external-id <id> --external-url <url> --json`.
    - Tags: `pk tag list <repo> --json` prints the **Repo**'s **Tags**. `pk tag delete <repo> <tag> --json` removes one when no open or in-progress **Ticket** carries it. `pk list <repo> --tag <tag> --json` finds **Tickets** that carry it.
 
-3. Stop when the command exits 0. Tell the user the **Ticket id** and the fields they asked for. On `not_found`, say which **Repo** or id was missing.
+3. Stop when the command exits 0. Tell the user the **Ticket id** and the fields they asked for. On `not_found`, say which **Repo**, id, or tag was missing.
