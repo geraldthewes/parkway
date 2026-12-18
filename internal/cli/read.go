@@ -16,12 +16,12 @@ import (
 )
 
 func runList(args []string, env []string, stdout, stderr io.Writer, asJSON bool) int {
-	repo, statuses, tags, priorities, err := parseList(args)
+	repo, statuses, tags, priorities, types, err := parseList(args)
 	if err != nil {
 		msg := fmt.Sprintf("%s\n\n%s", err.Error(), usageText())
 		return fail(stdout, stderr, asJSON, pkerr.New(pkerr.Usage, msg))
 	}
-	if err := validateListFlags(statuses, tags, priorities); err != nil {
+	if err := validateListFlags(statuses, tags, priorities, types); err != nil {
 		return fail(stdout, stderr, asJSON, err)
 	}
 	if len(statuses) == 0 {
@@ -45,7 +45,7 @@ func runList(args []string, env []string, stdout, stderr io.Writer, asJSON bool)
 	var listed []index.Listed
 	err = store.SyncRepo(home, repo, "")
 	if err == nil {
-		listed, err = store.List(repo, statuses, tags, priorities)
+		listed, err = store.List(repo, statuses, tags, priorities, types)
 	}
 	err = closeIndex(store, err)
 	if err != nil {
@@ -64,11 +64,15 @@ func writeListed(stdout io.Writer, listed []index.Listed) {
 		if priority == "" {
 			priority = "-"
 		}
-		fmt.Fprintf(stdout, "%s\t%s\t%s\t%s\n", item.ID, item.Status, priority, item.Title)
+		typ := item.Type
+		if typ == "" {
+			typ = "-"
+		}
+		fmt.Fprintf(stdout, "%s\t%s\t%s\t%s\t%s\n", item.ID, item.Status, priority, typ, item.Title)
 	}
 }
 
-func validateListFlags(statuses, tags, priorities []string) error {
+func validateListFlags(statuses, tags, priorities, types []string) error {
 	for _, status := range statuses {
 		if !ticket.ValidStatus(status) {
 			return pkerr.New(pkerr.Invalid, fmt.Sprintf("invalid status %q", status))
@@ -84,6 +88,17 @@ func validateListFlags(statuses, tags, priorities []string) error {
 			return pkerr.New(pkerr.Invalid, fmt.Sprintf("invalid priority %q", priority))
 		}
 	}
+	return canonicalTypes(types)
+}
+
+func canonicalTypes(types []string) error {
+	for i, typ := range types {
+		canon, ok := ticket.CanonicalType(typ)
+		if !ok {
+			return pkerr.New(pkerr.Invalid, fmt.Sprintf("invalid type %q", typ))
+		}
+		types[i] = canon
+	}
 	return nil
 }
 
@@ -97,6 +112,7 @@ type listJSON struct {
 	Title      string   `json:"title"`
 	Status     string   `json:"status"`
 	Priority   *string  `json:"priority"`
+	Type       *string  `json:"type"`
 	Tags       []string `json:"tags"`
 	Branch     *string  `json:"branch"`
 	ExternalID *string  `json:"external_id"`
@@ -202,6 +218,7 @@ func listJSONFrom(items []index.Listed) []listJSON {
 			Title:      item.Title,
 			Status:     item.Status,
 			Priority:   optional(item.Priority),
+			Type:       optional(item.Type),
 			Tags:       tags,
 			Branch:     optional(item.Branch),
 			ExternalID: optional(item.ExternalID),
@@ -318,14 +335,14 @@ func findRepo(repos []registry.Repo, id string) (registry.Repo, bool) {
 	return registry.Repo{}, false
 }
 
-func parseList(args []string) (repo string, statuses, tags, priorities []string, err error) {
+func parseList(args []string) (repo string, statuses, tags, priorities, types []string, err error) {
 	sawRepo := false
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		switch {
-		case a == "--status" || a == "--tag" || a == "--priority":
+		case a == "--status" || a == "--tag" || a == "--priority" || a == "--type":
 			if i+1 >= len(args) {
-				return "", nil, nil, nil, fmt.Errorf("pk list: %s requires a value", a)
+				return "", nil, nil, nil, nil, fmt.Errorf("pk list: %s requires a value", a)
 			}
 			i++
 			switch a {
@@ -333,6 +350,8 @@ func parseList(args []string) (repo string, statuses, tags, priorities []string,
 				statuses = append(statuses, args[i])
 			case "--tag":
 				tags = append(tags, args[i])
+			case "--type":
+				types = append(types, args[i])
 			default:
 				priorities = append(priorities, args[i])
 			}
@@ -342,18 +361,20 @@ func parseList(args []string) (repo string, statuses, tags, priorities []string,
 			tags = append(tags, strings.TrimPrefix(a, "--tag="))
 		case strings.HasPrefix(a, "--priority="):
 			priorities = append(priorities, strings.TrimPrefix(a, "--priority="))
+		case strings.HasPrefix(a, "--type="):
+			types = append(types, strings.TrimPrefix(a, "--type="))
 		case strings.HasPrefix(a, "--"):
-			return "", nil, nil, nil, fmt.Errorf("pk list: unknown flag %s", a)
+			return "", nil, nil, nil, nil, fmt.Errorf("pk list: unknown flag %s", a)
 		default:
 			if sawRepo {
-				return "", nil, nil, nil, errors.New("pk list: unexpected argument")
+				return "", nil, nil, nil, nil, errors.New("pk list: unexpected argument")
 			}
 			repo = a
 			sawRepo = true
 		}
 	}
 	if !sawRepo {
-		return "", nil, nil, nil, errors.New("pk list: repo is required; see pk repo list")
+		return "", nil, nil, nil, nil, errors.New("pk list: repo is required; see pk repo list")
 	}
-	return repo, statuses, tags, priorities, nil
+	return repo, statuses, tags, priorities, types, nil
 }

@@ -135,7 +135,7 @@ func extractJSON(args []string) (bool, []string) {
 
 func valuedFlag(a string) bool {
 	switch a {
-	case "--git-url", "--status", "--tag", "--priority",
+	case "--git-url", "--status", "--tag", "--priority", "--type",
 		"--title", "--add-tag", "--remove-tag", "--branch",
 		"--external-id", "--external-url", "--append", "--repo":
 		return true
@@ -191,6 +191,7 @@ type showObject struct {
 	Title       string   `json:"title"`
 	Status      string   `json:"status"`
 	Priority    *string  `json:"priority"`
+	Type        *string  `json:"type"`
 	Tags        []string `json:"tags"`
 	Branch      *string  `json:"branch"`
 	ExternalID  *string  `json:"external_id"`
@@ -212,6 +213,7 @@ func showJSON(tkt ticket.Ticket) showObject {
 		Title:       tkt.Title,
 		Status:      tkt.Status,
 		Priority:    optional(tkt.Priority),
+		Type:        optional(tkt.Type),
 		Tags:        tags,
 		Branch:      optional(tkt.Branch),
 		ExternalID:  optional(tkt.ExternalID),

@@ -75,7 +75,7 @@ func parseUpdate(args []string) (string, []ticket.Op, error) {
 
 func updateFlag(a string) (kind string, eq bool, ok bool) {
 	names := []string{
-		"title", "status", "priority", "add-tag", "remove-tag",
+		"title", "status", "priority", "type", "add-tag", "remove-tag",
 		"branch", "external-id", "external-url", "append",
 	}
 	for _, name := range names {

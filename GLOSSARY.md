@@ -58,6 +58,10 @@ _Avoid_: severity
 A label set on a **Ticket**.
 _Avoid_: default tag
 
+**Type**:
+The optional Conventional Commits classification of the change a **Ticket** describes. A **Ticket** has at most one, written in lowercase, and a **Tag** or a **Branch** name leaves it unchanged: `build` (build system or dependencies), `chore` (maintenance that does not change source or tests), `ci` (CI configuration), `docs` (documentation only), `feat` (a new feature), `fix` (a bug fix), `perf` (performance), `refactor` (neither a new feature nor a bug fix), `revert` (undoes an earlier change), `style` (formatting only), or `test` (tests only), a closed list per ADR 0005.
+_Avoid_: kind, category, issue type, scope, breaking change
+
 ### Status
 
 **Open**:

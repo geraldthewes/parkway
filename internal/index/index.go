@@ -27,6 +27,7 @@ const schema = `CREATE TABLE IF NOT EXISTS tickets (
   title TEXT NOT NULL,
   status TEXT NOT NULL,
   priority TEXT,
+  type TEXT,
   tags TEXT NOT NULL,
   branch TEXT,
   external_id TEXT,
@@ -44,14 +45,15 @@ const logStateSchema = `CREATE TABLE IF NOT EXISTS log_state (
 )`
 
 const upsertSQL = `INSERT INTO tickets (
-  id, repo, title, status, priority, tags, branch, external_id, external_url,
+  id, repo, title, status, priority, type, tags, branch, external_id, external_url,
   created_at, updated_at, body, file_mtime_nsec, file_size
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(id) DO UPDATE SET
   repo = excluded.repo,
   title = excluded.title,
   status = excluded.status,
   priority = excluded.priority,
+  type = excluded.type,
   tags = excluded.tags,
   branch = excluded.branch,
   external_id = excluded.external_id,
@@ -76,6 +78,9 @@ func Open(home string) (*Store, error) {
 	}
 	db.SetMaxOpenConns(1)
 	if _, err := db.Exec(schema); err != nil {
+		return nil, closeDB(db, err)
+	}
+	if err := ensureTypeColumn(db); err != nil {
 		return nil, closeDB(db, err)
 	}
 	if _, err := db.Exec(logStateSchema); err != nil {
@@ -105,6 +110,39 @@ func sqliteDSN(dbPath string) string {
 		parts[i] = url.PathEscape(part)
 	}
 	return "file:" + strings.Join(parts, "/") + "?" + query
+}
+
+// ensureTypeColumn adds type to an index created before that column existed.
+// CREATE TABLE IF NOT EXISTS leaves an older table unchanged. New tables
+// already have the column, and ALTER would fail on them.
+func ensureTypeColumn(db *sql.DB) error {
+	rows, err := db.Query(`PRAGMA table_info(tickets)`)
+	if err != nil {
+		return err
+	}
+	has := false
+	for rows.Next() {
+		var cid, notnull, pk int
+		var name, colType string
+		var dflt sql.NullString
+		if err = rows.Scan(&cid, &name, &colType, &notnull, &dflt, &pk); err != nil {
+			break
+		}
+		if name == "type" {
+			has = true
+		}
+	}
+	if err == nil {
+		err = rows.Err()
+	}
+	if err = closeRows(rows, err); err != nil {
+		return err
+	}
+	if has {
+		return nil
+	}
+	_, err = db.Exec(`ALTER TABLE tickets ADD COLUMN type TEXT`)
+	return err
 }
 
 // Close releases the database.
@@ -202,14 +240,15 @@ func projectionStat(home string, tkt ticket.Ticket) (int64, int64) {
 // Ticket reads one cached Ticket. The id is canonical.
 func (s *Store) Ticket(id string) (ticket.Ticket, error) {
 	var tkt ticket.Ticket
-	var priority, branch, externalID, externalURL sql.NullString
+	var priority, typ, branch, externalID, externalURL sql.NullString
 	var tagsJSON string
-	err := s.db.QueryRow(`SELECT id, repo, title, status, priority, tags, branch, external_id, external_url, created_at, updated_at, body FROM tickets WHERE id = ?`, id).Scan(
+	err := s.db.QueryRow(`SELECT id, repo, title, status, priority, type, tags, branch, external_id, external_url, created_at, updated_at, body FROM tickets WHERE id = ?`, id).Scan(
 		&tkt.ID,
 		&tkt.Repo,
 		&tkt.Title,
 		&tkt.Status,
 		&priority,
+		&typ,
 		&tagsJSON,
 		&branch,
 		&externalID,
@@ -225,6 +264,7 @@ func (s *Store) Ticket(id string) (ticket.Ticket, error) {
 		return ticket.Ticket{}, err
 	}
 	tkt.Priority = priority.String
+	tkt.Type = typ.String
 	tkt.Branch = branch.String
 	tkt.ExternalID = externalID.String
 	tkt.ExternalURL = externalURL.String
@@ -245,6 +285,7 @@ type Listed struct {
 	Title      string
 	Status     string
 	Priority   string
+	Type       string
 	Tags       []string
 	Branch     string
 	ExternalID string
@@ -254,9 +295,10 @@ type Listed struct {
 // List returns Tickets for repo after the caller has synced that repo.
 // statuses is required. tags keep Tickets that contain every tag.
 // priorities keep Tickets whose priority is one of the values; an empty
-// priorities slice does not filter. Order is updated_at descending, then id.
-func (s *Store) List(repo string, statuses, tags, priorities []string) ([]Listed, error) {
-	rows, err := s.db.Query(`SELECT id, repo, title, status, priority, tags, branch, external_id, updated_at, file_mtime_nsec FROM tickets WHERE repo = ?`, repo)
+// priorities slice does not filter. types works the same way for Type.
+// Order is updated_at descending, then id.
+func (s *Store) List(repo string, statuses, tags, priorities, types []string) ([]Listed, error) {
+	rows, err := s.db.Query(`SELECT id, repo, title, status, priority, type, tags, branch, external_id, updated_at, file_mtime_nsec FROM tickets WHERE repo = ?`, repo)
 	if err != nil {
 		return nil, err
 	}
@@ -270,13 +312,14 @@ func (s *Store) List(repo string, statuses, tags, priorities []string) ([]Listed
 	}
 	for rows.Next() {
 		var item Listed
-		var priority, branch, externalID sql.NullString
+		var priority, typ, branch, externalID sql.NullString
 		var tagsJSON string
 		var mtime int64
-		if err = rows.Scan(&item.ID, &item.Repo, &item.Title, &item.Status, &priority, &tagsJSON, &branch, &externalID, &item.UpdatedAt, &mtime); err != nil {
+		if err = rows.Scan(&item.ID, &item.Repo, &item.Title, &item.Status, &priority, &typ, &tagsJSON, &branch, &externalID, &item.UpdatedAt, &mtime); err != nil {
 			break
 		}
 		item.Priority = priority.String
+		item.Type = typ.String
 		item.Branch = branch.String
 		item.ExternalID = externalID.String
 		if err = json.Unmarshal([]byte(tagsJSON), &item.Tags); err != nil {
@@ -285,7 +328,7 @@ func (s *Store) List(repo string, statuses, tags, priorities []string) ([]Listed
 		if item.Tags == nil {
 			item.Tags = []string{}
 		}
-		if _, ok := statusOK[item.Status]; !ok || !hasAllTags(item.Tags, tags) || !priorityMatch(item.Priority, priorities) {
+		if _, ok := statusOK[item.Status]; !ok || !hasAllTags(item.Tags, tags) || !matchesAny(item.Priority, priorities) || !matchesAny(item.Type, types) {
 			continue
 		}
 		var when time.Time
@@ -319,9 +362,10 @@ func (s *Store) List(repo string, statuses, tags, priorities []string) ([]Listed
 
 // Search returns cached Tickets in repos whose status is one of statuses
 // and where every token is a case-insensitive substring of the title, the
-// body, a tag, or the canonical id. Order is updated_at descending, then id.
-func (s *Store) Search(repos, statuses, tokens []string) ([]Listed, error) {
-	rows, err := s.db.Query(`SELECT id, repo, title, status, priority, tags, branch, external_id, updated_at, body, file_mtime_nsec FROM tickets`)
+// body, a tag, or the canonical id. types keeps Tickets whose Type is one
+// of the values. Order is updated_at descending, then id.
+func (s *Store) Search(repos, statuses, tokens, types []string) ([]Listed, error) {
+	rows, err := s.db.Query(`SELECT id, repo, title, status, priority, type, tags, branch, external_id, updated_at, body, file_mtime_nsec FROM tickets`)
 	if err != nil {
 		return nil, err
 	}
@@ -341,13 +385,14 @@ func (s *Store) Search(repos, statuses, tokens []string) ([]Listed, error) {
 	}
 	for rows.Next() {
 		var item Listed
-		var priority, branch, externalID sql.NullString
+		var priority, typ, branch, externalID sql.NullString
 		var tagsJSON, body string
 		var mtime int64
-		if err := rows.Scan(&item.ID, &item.Repo, &item.Title, &item.Status, &priority, &tagsJSON, &branch, &externalID, &item.UpdatedAt, &body, &mtime); err != nil {
+		if err := rows.Scan(&item.ID, &item.Repo, &item.Title, &item.Status, &priority, &typ, &tagsJSON, &branch, &externalID, &item.UpdatedAt, &body, &mtime); err != nil {
 			return nil, err
 		}
 		item.Priority = priority.String
+		item.Type = typ.String
 		item.Branch = branch.String
 		item.ExternalID = externalID.String
 		if err := json.Unmarshal([]byte(tagsJSON), &item.Tags); err != nil {
@@ -362,7 +407,7 @@ func (s *Store) Search(repos, statuses, tokens []string) ([]Listed, error) {
 		if _, ok := statusOK[item.Status]; !ok {
 			continue
 		}
-		if !matchesTokens(item.Title, body, item.ID, item.Tags, folded) {
+		if !matchesTokens(item.Title, body, item.ID, item.Tags, folded) || !matchesAny(item.Type, types) {
 			continue
 		}
 		when, err := recency(item.UpdatedAt, mtime)
@@ -456,6 +501,7 @@ func rowFrom(file Parsed) (dbTicket, error) {
 		title:       file.Ticket.Title,
 		status:      file.Ticket.Status,
 		priority:    file.Ticket.Priority,
+		ticketType:  file.Ticket.Type,
 		tags:        string(raw),
 		branch:      file.Ticket.Branch,
 		externalID:  file.Ticket.ExternalID,
@@ -526,12 +572,12 @@ func hasAllTags(have, want []string) bool {
 	return true
 }
 
-func priorityMatch(priority string, want []string) bool {
+func matchesAny(value string, want []string) bool {
 	if len(want) == 0 {
 		return true
 	}
 	for _, item := range want {
-		if priority == item {
+		if value == item {
 			return true
 		}
 	}
@@ -544,6 +590,7 @@ type dbTicket struct {
 	title       string
 	status      string
 	priority    string
+	ticketType  string
 	tags        string
 	branch      string
 	externalID  string
@@ -568,6 +615,7 @@ func applyTx(tx *sql.Tx, deletes []string, upserts []dbTicket) error {
 			row.title,
 			row.status,
 			nullable(row.priority),
+			nullable(row.ticketType),
 			row.tags,
 			nullable(row.branch),
 			nullable(row.externalID),

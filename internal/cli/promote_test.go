@@ -32,7 +32,7 @@ func TestPromotePrintsGitURLAndFullBodyWithoutChangingFile(t *testing.T) {
 		"git_url: git@github.com:org/jobforge.git\n" +
 		"title: Retry storm\n" +
 		"status: in-progress\n" +
-		"priority: ~\n" +
+		"priority: ~\ntype: ~\n" +
 		"tags: []\n" +
 		"branch: feat/retry-storm\n" +
 		"external_id: ~\n" +
@@ -65,7 +65,7 @@ func TestPromoteJSONPayloadUsesNullsAndOmitsShowFields(t *testing.T) {
 		Body:      body,
 	})
 	before := mustRead(t, path)
-	const want = `{"ok":true,"warnings":[],"data":{"payload":{"id":"jobforge-00000001-ticket","repo":"jobforge","git_url":"git@github.com:org/jobforge.git","title":"Retry storm","status":"in-progress","priority":null,"tags":[],"branch":"feat/retry-storm","external_id":null,"external_url":null,"body":"## Context\n\nThe queue retries forever.\n"}}}` + "\n"
+	const want = `{"ok":true,"warnings":[],"data":{"payload":{"id":"jobforge-00000001-ticket","repo":"jobforge","git_url":"git@github.com:org/jobforge.git","title":"Retry storm","status":"in-progress","priority":null,"type":null,"tags":[],"branch":"feat/retry-storm","external_id":null,"external_url":null,"body":"## Context\n\nThe queue retries forever.\n"}}}` + "\n"
 
 	for _, args := range [][]string{
 		{"--json", "promote", "jobforge-00000001-ticket"},
@@ -108,6 +108,7 @@ func TestPromotePrintsSetFieldsAndTagArray(t *testing.T) {
 		"title: Retry storm\n" +
 		"status: in-progress\n" +
 		"priority: high\n" +
+		"type: ~\n" +
 		"tags: [\"queue\",\"a,b\"]\n" +
 		"branch: feat/retry-storm\n" +
 		"external_id: ~\n" +
@@ -140,7 +141,7 @@ func TestPromoteIncludesExternalIDWithoutChangingStatus(t *testing.T) {
 		"git_url: git@github.com:org/jobforge.git\n" +
 		"title: Retry storm\n" +
 		"status: in-progress\n" +
-		"priority: ~\n" +
+		"priority: ~\ntype: ~\n" +
 		"tags: []\n" +
 		"branch: feat/retry-storm\n" +
 		"external_id: ~\n" +
@@ -167,7 +168,7 @@ func TestPromoteIncludesExternalIDWithoutChangingStatus(t *testing.T) {
 		"git_url: git@github.com:org/jobforge.git\n" +
 		"title: Retry storm\n" +
 		"status: in-progress\n" +
-		"priority: ~\n" +
+		"priority: ~\ntype: ~\n" +
 		"tags: []\n" +
 		"branch: feat/retry-storm\n" +
 		"external_id: JF-123\n" +
@@ -182,7 +183,7 @@ func TestPromoteIncludesExternalIDWithoutChangingStatus(t *testing.T) {
 	}
 
 	stdout, stderr, code = runPK(t, home, "--json", "promote", "jobforge-00000001-ticket")
-	const jsonWant = `{"ok":true,"warnings":[],"data":{"payload":{"id":"jobforge-00000001-ticket","repo":"jobforge","git_url":"git@github.com:org/jobforge.git","title":"Retry storm","status":"in-progress","priority":null,"tags":[],"branch":"feat/retry-storm","external_id":"JF-123","external_url":"https://example.invalid/JF-123","body":"## Context\n\nThe queue retries forever.\n"}}}` + "\n"
+	const jsonWant = `{"ok":true,"warnings":[],"data":{"payload":{"id":"jobforge-00000001-ticket","repo":"jobforge","git_url":"git@github.com:org/jobforge.git","title":"Retry storm","status":"in-progress","priority":null,"type":null,"tags":[],"branch":"feat/retry-storm","external_id":"JF-123","external_url":"https://example.invalid/JF-123","body":"## Context\n\nThe queue retries forever.\n"}}}` + "\n"
 	if code != 0 || stderr != "" || stdout != jsonWant {
 		t.Errorf("json promote exit %d\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
 	}
@@ -229,7 +230,7 @@ func TestPromoteReturnsLogBodyAndLeavesHandEditIntact(t *testing.T) {
 		"git_url: git@github.com:org/jobforge.git\n" +
 		"title: Retry storm\n" +
 		"status: open\n" +
-		"priority: ~\n" +
+		"priority: ~\ntype: ~\n" +
 		"tags: []\n" +
 		"branch: ~\n" +
 		"external_id: ~\n" +
@@ -463,6 +464,7 @@ func TestPromoteJSONEncodesTagsAndBody(t *testing.T) {
 		"title: Say \"hello\"\n" +
 		"status: open\n" +
 		"priority: high\n" +
+		"type: ~\n" +
 		"tags: [\"say \\\"hi\\\"\",\"a&b\",\"q,r\"]\n" +
 		"branch: ~\n" +
 		"external_id: ~\n" +
@@ -474,7 +476,7 @@ func TestPromoteJSONEncodesTagsAndBody(t *testing.T) {
 	}
 
 	stdout, stderr, code = runPK(t, home, "--json", "promote", "jobforge-00000001-ticket")
-	const want = `{"ok":true,"warnings":[],"data":{"payload":{"id":"jobforge-00000001-ticket","repo":"jobforge","git_url":"git@github.com:org/jobforge.git","title":"Say \"hello\"","status":"open","priority":"high","tags":["say \"hi\"","a&b","q,r"],"branch":null,"external_id":null,"external_url":null,"body":"a & b <c>"}}}` + "\n"
+	const want = `{"ok":true,"warnings":[],"data":{"payload":{"id":"jobforge-00000001-ticket","repo":"jobforge","git_url":"git@github.com:org/jobforge.git","title":"Say \"hello\"","status":"open","priority":"high","type":null,"tags":["say \"hi\"","a&b","q,r"],"branch":null,"external_id":null,"external_url":null,"body":"a & b <c>"}}}` + "\n"
 	if code != 0 || stderr != "" || stdout != want {
 		t.Fatalf("json exit %d\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
 	}

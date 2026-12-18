@@ -117,7 +117,7 @@ func TestSearchMatchesTitleIgnoringCase(t *testing.T) {
 		Status: "open", Priority: "high", CreatedAt: stamp, UpdatedAt: stamp, Body: "## Context\n",
 	})
 	stdout, stderr, code := runPK(t, home, "search", "STORM")
-	const want = "jobforge-00000001-ticket\topen\thigh\tWorker retry storm when queue broker hiccups\n"
+	const want = "jobforge-00000001-ticket\topen\thigh\t-\tWorker retry storm when queue broker hiccups\n"
 	if code != 0 || stderr != "" || stdout != want {
 		t.Fatalf("stdout = %q exit %d\n%s", stdout, code, stderr)
 	}
@@ -145,16 +145,16 @@ func TestSearchRequiresEveryTokenInTitleBodyTagOrID(t *testing.T) {
 		query string
 		want  string
 	}{
-		{"alpha beta", "jobforge-0000001a-ticket\topen\t-\tAlpha\n"},
-		{"ALPHA QUEUE", "jobforge-0000001a-ticket\topen\t-\tAlpha\n"},
-		{"0000001a beta", "jobforge-0000001a-ticket\topen\t-\tAlpha\n"},
-		{"JOBFORGE-0000001A", "jobforge-0000001a-ticket\topen\t-\tAlpha\n"},
-		{"alpha\u00a0beta", "jobforge-0000001a-ticket\topen\t-\tAlpha\n"},
-		{"  alpha   beta  ", "jobforge-0000001a-ticket\topen\t-\tAlpha\n"},
+		{"alpha beta", "jobforge-0000001a-ticket\topen\t-\t-\tAlpha\n"},
+		{"ALPHA QUEUE", "jobforge-0000001a-ticket\topen\t-\t-\tAlpha\n"},
+		{"0000001a beta", "jobforge-0000001a-ticket\topen\t-\t-\tAlpha\n"},
+		{"JOBFORGE-0000001A", "jobforge-0000001a-ticket\topen\t-\t-\tAlpha\n"},
+		{"alpha\u00a0beta", "jobforge-0000001a-ticket\topen\t-\t-\tAlpha\n"},
+		{"  alpha   beta  ", "jobforge-0000001a-ticket\topen\t-\t-\tAlpha\n"},
 		{"alpha missing", ""},
-		{"0007", "jobforge-00000007-ticket\topen\t-\tPlain\n"},
-		{"beta", "jobforge-0000001a-ticket\topen\t-\tAlpha\n"},
-		{"queue", "jobforge-0000001a-ticket\topen\t-\tAlpha\n"},
+		{"0007", "jobforge-00000007-ticket\topen\t-\t-\tPlain\n"},
+		{"beta", "jobforge-0000001a-ticket\topen\t-\t-\tAlpha\n"},
+		{"queue", "jobforge-0000001a-ticket\topen\t-\t-\tAlpha\n"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.query, func(t *testing.T) {
@@ -185,7 +185,7 @@ func TestSearchIgnoresPriorityBranchAndExternalReference(t *testing.T) {
 		})
 	}
 	stdout, stderr, code := runPK(t, home, "search", "visible")
-	const want = "jobforge-00000001-ticket\tcompleted\tcritical\tKeep\n"
+	const want = "jobforge-00000001-ticket\tcompleted\tcritical\t-\tKeep\n"
 	if code != 0 || stderr != "" || stdout != want {
 		t.Fatalf("stdout = %q exit %d\n%s", stdout, code, stderr)
 	}
@@ -209,10 +209,10 @@ func TestSearchMatchesAcrossReposAndStatuses(t *testing.T) {
 		doc.Mtime = mustTime(t, doc.UpdatedAt)
 		writeTicket(t, home, doc)
 	}
-	const all = "other-00000001-ticket\tin-progress\t-\tRETRY\n" +
-		"other-00000002-ticket\tclosed\t-\tQuiet\n" +
-		"jobforge-00000001-ticket\tcompleted\t-\tRetry storm\n" +
-		"jobforge-00000005-ticket\topen\t-\tretry storm\n"
+	const all = "other-00000001-ticket\tin-progress\t-\t-\tRETRY\n" +
+		"other-00000002-ticket\tclosed\t-\t-\tQuiet\n" +
+		"jobforge-00000001-ticket\tcompleted\t-\t-\tRetry storm\n" +
+		"jobforge-00000005-ticket\topen\t-\t-\tretry storm\n"
 	for _, query := range []string{"retry storm", "RETRY STORM"} {
 		t.Run(query, func(t *testing.T) {
 			stdout, stderr, code := runPK(t, home, "search", query)
@@ -223,13 +223,13 @@ func TestSearchMatchesAcrossReposAndStatuses(t *testing.T) {
 	}
 
 	stdout, stderr, code := runPK(t, home, "search", "--repo", "jobforge", "retry storm")
-	const jobforgeOnly = "jobforge-00000001-ticket\tcompleted\t-\tRetry storm\n" +
-		"jobforge-00000005-ticket\topen\t-\tretry storm\n"
+	const jobforgeOnly = "jobforge-00000001-ticket\tcompleted\t-\t-\tRetry storm\n" +
+		"jobforge-00000005-ticket\topen\t-\t-\tretry storm\n"
 	if code != 0 || stderr != "" || stdout != jobforgeOnly {
 		t.Fatalf("repo stdout = %q exit %d\n%s", stdout, code, stderr)
 	}
 	stdout, stderr, code = runPK(t, home, "search", "--status", "closed", "retry storm")
-	if code != 0 || stderr != "" || stdout != "other-00000002-ticket\tclosed\t-\tQuiet\n" {
+	if code != 0 || stderr != "" || stdout != "other-00000002-ticket\tclosed\t-\t-\tQuiet\n" {
 		t.Fatalf("status stdout = %q exit %d\n%s", stdout, code, stderr)
 	}
 	stdout, stderr, code = runPK(t, home, "search", "--repo", "jobforge", "--status", "closed", "retry storm")
@@ -246,7 +246,7 @@ func TestSearchMatchesAcrossReposAndStatuses(t *testing.T) {
 		t.Fatalf("list tag case stdout = %q exit %d\n%s", stdout, code, stderr)
 	}
 	stdout, stderr, code = runPK(t, home, "list", "other", "--tag", "Storm")
-	if code != 0 || stderr != "" || stdout != "other-00000001-ticket\tin-progress\t-\tRETRY\n" {
+	if code != 0 || stderr != "" || stdout != "other-00000001-ticket\tin-progress\t-\t-\tRETRY\n" {
 		t.Fatalf("list exact tag stdout = %q exit %d\n%s", stdout, code, stderr)
 	}
 }
@@ -344,10 +344,10 @@ func TestSearchOrdersByUpdatedAtThenID(t *testing.T) {
 		writeTicket(t, home, doc)
 	}
 	stdout, stderr, code := runPK(t, home, "search", "hit")
-	const want = "jobforge-00000002-ticket\topen\t-\tNewerUpdate\n" +
-		"jobforge-00000009-ticket\topen\t-\tLaterSeq\n" +
-		"other-00000001-ticket\tcompleted\t-\tSameTime\n" +
-		"jobforge-00000001-ticket\tclosed\t-\tNewerFile\n"
+	const want = "jobforge-00000002-ticket\topen\t-\t-\tNewerUpdate\n" +
+		"jobforge-00000009-ticket\topen\t-\t-\tLaterSeq\n" +
+		"other-00000001-ticket\tcompleted\t-\t-\tSameTime\n" +
+		"jobforge-00000001-ticket\tclosed\t-\t-\tNewerFile\n"
 	if code != 0 || stderr != "" || stdout != want {
 		t.Fatalf("stdout = %q exit %d\n%s", stdout, code, stderr)
 	}
@@ -369,8 +369,8 @@ func TestSearchOrdersByUpdatedAtThenID(t *testing.T) {
 			writeTicket(t, home, doc)
 		}
 		stdout, stderr, code := runPK(t, home, "search", "hit")
-		const want = "jobforge-00000001-ticket\tclosed\t-\tEarlierID\n" +
-			"other-00000001-ticket\topen\t-\tLaterID\n"
+		const want = "jobforge-00000001-ticket\tclosed\t-\t-\tEarlierID\n" +
+			"other-00000001-ticket\topen\t-\t-\tLaterID\n"
 		if code != 0 || stderr != "" || stdout != want {
 			t.Fatalf("stdout = %q exit %d\n%s", stdout, code, stderr)
 		}
@@ -458,7 +458,7 @@ func TestSearchIgnoresDirectBodyEditAndReturnsLog(t *testing.T) {
 		CreatedAt: stamp, UpdatedAt: stamp, Mtime: when, Body: "alpha word\n",
 	})
 	stdout, stderr, code := runPK(t, home, "search", "alpha")
-	const both = "jobforge-00000001-ticket\topen\t-\tKeep\njobforge-00000002-ticket\topen\t-\tGone\n"
+	const both = "jobforge-00000001-ticket\topen\t-\t-\tKeep\njobforge-00000002-ticket\topen\t-\t-\tGone\n"
 	if code != 0 || stderr != "" || stdout != both {
 		t.Fatalf("stdout = %q exit %d\n%s", stdout, code, stderr)
 	}
@@ -525,7 +525,7 @@ func TestSearchIgnoresUnregisteredFiles(t *testing.T) {
 	plant(t, home, "issues/stray/stray-0001.md", "---\ntitle: alpha stray\n---\n\nalpha\n")
 	plant(t, home, "issues/jobforge/notes.md", "alpha\n")
 	stdout, stderr, code := runPK(t, home, "search", "alpha")
-	if code != 0 || stderr != "" || stdout != "jobforge-00000001-ticket\topen\t-\tKept\n" {
+	if code != 0 || stderr != "" || stdout != "jobforge-00000001-ticket\topen\t-\t-\tKept\n" {
 		t.Fatalf("stdout = %q exit %d\n%s", stdout, code, stderr)
 	}
 }
@@ -539,7 +539,7 @@ func TestSearchDoesNotSkipUnreadableTicket(t *testing.T) {
 	})
 	plant(t, home, "issues/jobforge/jobforge-00000002-ticket.md", "---\nid: jobforge-2\nrepo: jobforge\ntitle: Bad\nstatus: open\ncreated_at: "+stamp+"\nupdated_at: "+stamp+"\n---\n\nalpha\n")
 	stdout, stderr, code := runPK(t, home, "search", "alpha")
-	if code != 0 || stderr != "" || stdout != "jobforge-00000001-ticket\topen\t-\tKeep\n" {
+	if code != 0 || stderr != "" || stdout != "jobforge-00000001-ticket\topen\t-\t-\tKeep\n" {
 		t.Fatalf("exit %d\nstdout %q\nstderr %s", code, stdout, stderr)
 	}
 	stdout, stderr, code = runPK(t, home, "--json", "search", "alpha")

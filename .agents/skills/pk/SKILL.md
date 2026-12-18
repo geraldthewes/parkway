@@ -11,7 +11,7 @@ Run `pk` from `PATH`. Pass `--json` on every command. stdout is JSON. Exit 0 is 
 
 A **Ticket** is one unit of work in one **Repo**. The user chooses the **Repo** id: one or more ASCII letters (`jobforge`, `JF`).
 
-Stored status is `open`, `in-progress`, `completed`, or `closed`. **Review** is the person deciding about an **Open** Ticket. Priority is `low`, `medium`, `high`, or `critical`.
+Stored status is `open`, `in-progress`, `completed`, or `closed`. **Review** is the person deciding about an **Open** Ticket. Priority is `low`, `medium`, `high`, or `critical`. Type is optional and, when set, one of `build`, `chore`, `ci`, `docs`, `feat`, `fix`, `perf`, `refactor`, `revert`, `style`, `test`. `Feat` is stored as `feat`.
 
 The **Ticket id** is the whole string `pk new` prints, like `jobforge-k7m2qx4p-retry-storm`. Pass that id to later commands.
 
@@ -24,10 +24,10 @@ Change a **Ticket** with `pk update`. `pk show` rewrites the Markdown file from 
 2. Run the one command they asked for.
 
    - Capture: `pk new <repo> "<title>" --json`. The title is one line. The **Ticket** starts `open`. If stderr warns the checkout remotes do not match, tell the user the **Ticket** was still created.
-   - List: `pk list <repo> --json`. This defaults to `open` and `in-progress`.
+   - List: `pk list <repo> --json`. This defaults to `open` and `in-progress`. Add repeatable `--type <noun>` to keep Tickets of those Types.
    - Show: `pk show <id> --json`.
-   - Search: `pk search "<query>" --json`. Add `--repo <repo>` when they named a **Repo**.
-   - Update: `pk update <id> --json` plus at least one of `--title`, `--status`, `--priority`, `--add-tag`, `--remove-tag`, `--branch`, `--external-id`, `--external-url`, `--append`.
+   - Search: `pk search "<query>" --json`. Add `--repo <repo>` when they named a **Repo**. Add repeatable `--type <noun>` to keep Tickets of those Types. The query text does not match Type.
+   - Update: `pk update <id> --json` plus at least one of `--title`, `--status`, `--priority`, `--type`, `--add-tag`, `--remove-tag`, `--branch`, `--external-id`, `--external-url`, `--append`. `--type=` clears Type.
    - Promote: `pk promote <id> --json`. This prints a payload and writes nothing. After an external tracker accepts it, record the reference with `pk update <id> --external-id <id> --external-url <url> --json`.
 
 3. Stop when the command exits 0. Tell the user the **Ticket id** and the fields they asked for. On `not_found`, say which **Repo** or id was missing.

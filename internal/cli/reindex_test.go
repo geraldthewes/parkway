@@ -60,7 +60,7 @@ func TestReindexReportsTicketAndRepoCounts(t *testing.T) {
 	}
 
 	listed, stderr, code := runPK(t, home, "list", "jobforge")
-	if code != 0 || stderr != "" || listed != "jobforge-00000001-ticket\topen\t-\tRetry storm\n" {
+	if code != 0 || stderr != "" || listed != "jobforge-00000001-ticket\topen\t-\t-\tRetry storm\n" {
 		t.Fatalf("list = %q exit %d\n%s", listed, code, stderr)
 	}
 	shown, stderr, code := runPK(t, home, "show", "jobforge-00000001-ticket")
@@ -357,7 +357,7 @@ func TestReindexRebuildsTicketWhenSizeAndMtimeMatch(t *testing.T) {
 		CreatedAt: stamp, UpdatedAt: stamp, Mtime: when, Body: "body\n",
 	})
 	stdout, stderr, code := runPK(t, home, "list", "jobforge")
-	if code != 0 || stderr != "" || stdout != "jobforge-00000001-ticket\topen\t-\tAlpha\n" {
+	if code != 0 || stderr != "" || stdout != "jobforge-00000001-ticket\topen\t-\t-\tAlpha\n" {
 		t.Fatalf("list = %q exit %d\n%s", stdout, code, stderr)
 	}
 	text := string(mustRead(t, path))
@@ -372,7 +372,7 @@ func TestReindexRebuildsTicketWhenSizeAndMtimeMatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	stdout, stderr, code = runPK(t, home, "list", "jobforge")
-	if code != 0 || stderr != "" || stdout != "jobforge-00000001-ticket\topen\t-\tAlpha\n" {
+	if code != 0 || stderr != "" || stdout != "jobforge-00000001-ticket\topen\t-\t-\tAlpha\n" {
 		t.Fatalf("refresh saw the edit: %q exit %d\n%s", stdout, code, stderr)
 	}
 
@@ -381,7 +381,7 @@ func TestReindexRebuildsTicketWhenSizeAndMtimeMatch(t *testing.T) {
 		t.Fatalf("reindex stdout = %q exit %d\n%s", stdout, code, stderr)
 	}
 	stdout, stderr, code = runPK(t, home, "list", "jobforge")
-	if code != 0 || stderr != "" || stdout != "jobforge-00000001-ticket\topen\t-\tAlpha\n" {
+	if code != 0 || stderr != "" || stdout != "jobforge-00000001-ticket\topen\t-\t-\tAlpha\n" {
 		t.Fatalf("list after reindex = %q exit %d\n%s", stdout, code, stderr)
 	}
 	if strings.Contains(string(mustRead(t, path)), "title: Bravo\n") {
@@ -406,7 +406,7 @@ func TestReindexDropsTicketWhoseFileIsGone(t *testing.T) {
 		CreatedAt: stamp, UpdatedAt: stamp, Mtime: when, Body: "body\n",
 	})
 	stdout, stderr, code := runPK(t, home, "list", "jobforge")
-	const both = "jobforge-00000001-ticket\topen\t-\tKept\njobforge-00000002-ticket\topen\t-\tGone\n"
+	const both = "jobforge-00000001-ticket\topen\t-\t-\tKept\njobforge-00000002-ticket\topen\t-\t-\tGone\n"
 	if code != 0 || stderr != "" || stdout != both {
 		t.Fatalf("list = %q exit %d\n%s", stdout, code, stderr)
 	}

@@ -65,6 +65,17 @@ func Read(rel string, data []byte) (Ticket, error) {
 	if priority != "" && !ValidPriority(priority) {
 		return Ticket{}, parseFileErr(rel, fmt.Sprintf("invalid priority %q", priority))
 	}
+	typ, err := optionalString(fields, "type")
+	if err != nil {
+		return Ticket{}, parseFileErr(rel, err.Error())
+	}
+	if typ != "" {
+		canon, ok := CanonicalType(typ)
+		if !ok {
+			return Ticket{}, parseFileErr(rel, fmt.Sprintf("invalid type %q", typ))
+		}
+		typ = canon
+	}
 	tags, err := decodeTags(fields["tags"])
 	if err != nil {
 		return Ticket{}, parseFileErr(rel, err.Error())
@@ -98,6 +109,7 @@ func Read(rel string, data []byte) (Ticket, error) {
 		Title:       title,
 		Status:      status,
 		Priority:    priority,
+		Type:        typ,
 		Tags:        tags,
 		Branch:      branch,
 		ExternalID:  externalID,
@@ -260,5 +272,16 @@ func ValidPriority(s string) bool {
 		return true
 	default:
 		return false
+	}
+}
+
+// CanonicalType returns the stored lowercase Conventional Commits noun.
+// The match is case-insensitive. An empty string and any other spelling fail.
+func CanonicalType(s string) (string, bool) {
+	switch strings.ToLower(s) {
+	case "build", "chore", "ci", "docs", "feat", "fix", "perf", "refactor", "revert", "style", "test":
+		return strings.ToLower(s), true
+	default:
+		return "", false
 	}
 }

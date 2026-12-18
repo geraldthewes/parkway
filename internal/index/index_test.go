@@ -351,6 +351,55 @@ func benchULID(n int) string {
 	return string(buf[:])
 }
 
+func TestOpenAddsTypeColumnToAnExistingIndex(t *testing.T) {
+	home := t.TempDir()
+	db, err := sql.Open("sqlite", filepath.Join(home, "index.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const old = `CREATE TABLE tickets (
+  id TEXT PRIMARY KEY,
+  repo TEXT NOT NULL,
+  title TEXT NOT NULL,
+  status TEXT NOT NULL,
+  priority TEXT,
+  tags TEXT NOT NULL,
+  branch TEXT,
+  external_id TEXT,
+  external_url TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  body TEXT NOT NULL,
+  file_mtime_nsec INTEGER NOT NULL,
+  file_size INTEGER NOT NULL
+)`
+	if _, err := db.Exec(old); err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec(`INSERT INTO tickets (
+  id, repo, title, status, tags, created_at, updated_at, body, file_mtime_nsec, file_size
+) VALUES ('jobforge-00000001-ticket', 'jobforge', 'Retry storm', 'open', '[]', '2026-12-10T17:20:00Z', '2026-12-10T17:20:00Z', 'body\n', 0, 0)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	store, err := Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { store.Close() })
+	listed, err := store.List("jobforge", []string{"open"}, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(listed) != 1 || listed[0].ID != "jobforge-00000001-ticket" || listed[0].Title != "Retry storm" || listed[0].Type != "" {
+		t.Fatalf("listed = %+v", listed)
+	}
+}
+
 func benchTicketID(n int) string {
 	const alphabet = "0123456789abcdefghjkmnpqrstvwxyz"
 	var buf [8]byte

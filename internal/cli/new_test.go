@@ -749,7 +749,7 @@ func assertShowObject(t *testing.T, stdout, title, slug string) {
 	if string(raw.Data.Ticket["tags"]) != "[]" {
 		t.Fatalf("tags = %s", raw.Data.Ticket["tags"])
 	}
-	order := []string{`"id"`, `"repo"`, `"title"`, `"status"`, `"priority"`, `"tags"`, `"branch"`, `"external_id"`, `"external_url"`, `"created_at"`, `"updated_at"`, `"body"`, `"path"`}
+	order := []string{`"id"`, `"repo"`, `"title"`, `"status"`, `"priority"`, `"type"`, `"tags"`, `"branch"`, `"external_id"`, `"external_url"`, `"created_at"`, `"updated_at"`, `"body"`, `"path"`}
 	blob := string(top["data"])
 	prev := -1
 	for _, key := range order {
