@@ -72,7 +72,7 @@ func BenchmarkListShowUpdateSearch(b *testing.B) {
 			b.Fatalf("update = %q", id)
 		}
 		found := run("search", "retry storm")
-		want := first + "\t" + status + "\t-\tRetry storm\n"
+		want := first + "\t" + status + "\t-\t-\tRetry storm\n"
 		if found != want {
 			b.Fatalf("search = %q", found)
 		}
