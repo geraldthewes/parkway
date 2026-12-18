@@ -10,7 +10,7 @@ The Ticket file and `index.sqlite` can disagree after a crash or a hand edit. La
 
 `$PARKWAY_HOME/ops.jsonl` is the Ticket record. Each write appends one op, then projects that log onto `index.sqlite` and the markdown Ticket file. `pk repo add` still writes `repos.toml` only.
 
-An op is `create` (`pk new`) or `update` (one op per `pk update` that changes a field, with the flags in order, including `--status closed` and `--append`). There is no comment op and no close op. `created_at` is the create op's time. `updated_at` is the latest op's time. Times are UTC, second precision, written with a `Z` suffix. `op_id` and the actor are ULIDs. The actor is one id in `$PARKWAY_HOME/actor`, created on the first op, and it is not a Ticket field.
+An op is `create` (`pk new`), `update` (one op per `pk update` that changes a field, with the flags in order, including `--status closed` and `--append`), `tag_create`, or `tag_delete`. There is no comment op and no close op. `created_at` is the create op's time. `updated_at` is the latest op's time. Times are UTC, second precision, written with a `Z` suffix. `op_id` and the actor are ULIDs. The actor is one id in `$PARKWAY_HOME/actor`, created on the first op, and it is not a Ticket field.
 
 `pk show` returns the projected file bytes. `pk reindex` replays the log and rewrites the index and the Ticket files. A hand edit is overwritten on `pk show` or `pk reindex` and does not change the Ticket. A file under `issues/` that the log does not produce is a parse error. Reindex does not turn that file into an op and does not swap in a partial index.
 
