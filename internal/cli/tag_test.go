@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -16,6 +17,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/geraldthewes/parkway/internal/cli"
+	"github.com/geraldthewes/parkway/internal/ticket"
 )
 
 func runIO(t *testing.T, home string, stdin io.Reader, args ...string) (string, string, int) {
@@ -489,6 +491,102 @@ func TestUpdateAddTagOnATerminal(t *testing.T) {
 	}
 }
 
+// TestUpdateKeepsConfirmedTagWhenTicketAppendFails locks the rule that a
+// tag_create already in ops.jsonl stays when the later Ticket append fails.
+func TestUpdateKeepsConfirmedTagWhenTicketAppendFails(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "parkway")
+	addJobforge(t, home)
+	const id = "jobforge-00000001-ticket"
+	writeTicket(t, home, ticketDoc{
+		ID: id, Repo: "jobforge", Title: "Retry storm", Status: "open",
+		CreatedAt: stamp, UpdatedAt: stamp, Body: "body\n",
+	})
+	if _, stderr, code := runPK(t, home, "list", "jobforge"); code != 0 {
+		t.Fatalf("list exit %d\n%s", code, stderr)
+	}
+	updates := countKind(readOps(t, home), "update")
+	info, err := os.Stat(filepath.Join(home, "ops.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// op_id, at, and actor are fixed width, so the next line's size is known.
+	// The limit is exactly that tag_create. The Ticket update is the next
+	// write and does not fit. Nothing in the production path is changed.
+	lineLen := tagCreateAppendLen(t, "jobforge", "queues")
+	var old unix.Rlimit
+	if err := unix.Getrlimit(unix.RLIMIT_FSIZE, &old); err != nil {
+		t.Fatal(err)
+	}
+	signal.Ignore(unix.SIGXFSZ)
+	t.Cleanup(func() {
+		signal.Reset(unix.SIGXFSZ)
+		if err := unix.Setrlimit(unix.RLIMIT_FSIZE, &old); err != nil {
+			t.Errorf("restore RLIMIT_FSIZE: %v", err)
+		}
+	})
+	lim := old
+	lim.Cur = uint64(info.Size()) + uint64(lineLen)
+	if lim.Cur > lim.Max {
+		t.Fatalf("file size limit %d exceeds max %d", lim.Cur, lim.Max)
+	}
+	if err := unix.Setrlimit(unix.RLIMIT_FSIZE, &lim); err != nil {
+		t.Fatal(err)
+	}
+
+	master, slave := openPTY(t)
+	if _, err := io.WriteString(master, "yes\n"); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr string
+	var code int
+	done := make(chan struct{})
+	go func() {
+		stdout, stderr, code = runIO(t, home, slave, "update", id, "--add-tag", "queues")
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(30 * time.Second):
+		master.Close()
+		<-done
+		t.Fatal("update did not finish")
+	}
+	if code == 0 || stdout != "" || !strings.Contains(stderr, "Do you want to create new tag queues yes/no\n") {
+		t.Fatalf("stdout %q exit %d\nstderr %q", stdout, code, stderr)
+	}
+	if err := unix.Setrlimit(unix.RLIMIT_FSIZE, &old); err != nil {
+		t.Fatal(err)
+	}
+
+	ops := readOps(t, home)
+	if got := countKind(ops, "tag_create"); got != 1 {
+		t.Fatalf("tag_create = %d, want 1", got)
+	}
+	if got := countKind(ops, "update"); got != updates {
+		t.Fatalf("update ops = %d, want %d", got, updates)
+	}
+	data, _, err := ticket.ReadLog(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	registered, err := ticket.RegisteredRepos(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	folded, tags, err := ticket.Fold(data, registered)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tags["jobforge"]) != 1 || tags["jobforge"][0] != "queues" {
+		t.Fatalf("fold tags = %#v", tags)
+	}
+	for _, tkt := range folded {
+		if tkt.ID == id && len(tkt.Tags) != 0 {
+			t.Fatalf("ticket tags = %v, want none", tkt.Tags)
+		}
+	}
+}
+
 func TestUpdateAddTagJSONOnATerminalDoesNotAsk(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "parkway")
 	addJobforge(t, home)
@@ -736,6 +834,36 @@ func TestTagCreateOnATerminalDoesNotAsk(t *testing.T) {
 	if code != 0 || stderr != "" || stdout != "queues\n" {
 		t.Fatalf("stdout %q exit %d\n%s", stdout, code, stderr)
 	}
+}
+
+// tagCreateAppendLen is the size of one tag_create line appendOp writes.
+// The ULID and UTC timestamp widths match newULID and time.RFC3339.
+func tagCreateAppendLen(t *testing.T, repo, tag string) int {
+	t.Helper()
+	const (
+		ulidWidth = 26
+		atWidth   = 20
+	)
+	id := strings.Repeat("0", ulidWidth)
+	at := time.Now().UTC().Truncate(time.Second).Format(time.RFC3339)
+	if len(at) != atWidth {
+		t.Fatalf("timestamp %q width %d, want %d", at, len(at), atWidth)
+	}
+	raw, err := json.Marshal(struct {
+		V     int    `json:"v"`
+		OpID  string `json:"op_id"`
+		At    string `json:"at"`
+		Actor string `json:"actor"`
+		Repo  string `json:"repo"`
+		Kind  string `json:"op"`
+		Tag   string `json:"tag"`
+	}{
+		V: 1, OpID: id, At: at, Actor: id, Repo: repo, Kind: "tag_create", Tag: tag,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return len(raw) + 1
 }
 
 func appendRawOp(t *testing.T, home, line string) {
