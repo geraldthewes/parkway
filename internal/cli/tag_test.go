@@ -853,6 +853,57 @@ func TestUnregisteredTagOpDoesNotReplaceTheIndex(t *testing.T) {
 	}
 }
 
+func TestDecodeOpRejectsMixedTagFields(t *testing.T) {
+	const id = "jobforge-00000001-ticket"
+	const head = `{"v":1,"op_id":"01ARZ3NDEKTSV4RRFFQ69G5FAV","at":"2026-12-17T14:00:00Z","actor":"00000000000000000000000000","repo":"jobforge"`
+	cases := []struct {
+		name string
+		line string
+		want string
+	}{
+		{
+			name: "missing_tag",
+			line: head + `,"op":"tag_create"}`,
+			want: "missing tag",
+		},
+		{
+			name: "tag_op_fields",
+			line: head + `,"op":"tag_create","tag":"queue","title":"Nope"}`,
+			want: "tag op fields",
+		},
+		{
+			name: "ticket_op_includes_tag",
+			line: head + `,"id":"jobforge-00000001-ticket","op":"update","tag":"queue","changes":[{"field":"title","value":"Nope"}]}`,
+			want: "includes tag",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			home := filepath.Join(t.TempDir(), "parkway")
+			addJobforge(t, home)
+			writeTicket(t, home, ticketDoc{
+				ID: id, Repo: "jobforge", Title: "Kept", Status: "open",
+				CreatedAt: stamp, UpdatedAt: stamp, Body: "body\n",
+			})
+			if _, stderr, code := runPK(t, home, "list", "jobforge"); code != 0 {
+				t.Fatalf("list exit %d\n%s", code, stderr)
+			}
+			appendRawOp(t, home, tc.line)
+			stdout, stderr, code := runPK(t, home, "--json", "tag", "list", "jobforge")
+			if code != 1 || stderr != "" {
+				t.Fatalf("exit %d\n%s\n%s", code, stdout, stderr)
+			}
+			env := decodeEnv(t, stdout)
+			if env.Error == nil || env.Error.Code != "parse" || !strings.Contains(env.Error.Message, tc.want) {
+				t.Fatalf("error = %+v", env.Error)
+			}
+			if got := indexTitles(t, home); got[id] != "Kept" {
+				t.Fatalf("index = %+v", got)
+			}
+		})
+	}
+}
+
 func TestTagCreateOnATerminalDoesNotAsk(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "parkway")
 	addJobforge(t, home)
