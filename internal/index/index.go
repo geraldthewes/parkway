@@ -222,6 +222,26 @@ func projectionStat(home string, tkt ticket.Ticket) (int64, int64) {
 	return info.Size(), info.ModTime().UnixNano()
 }
 
+// Signature is the ops.jsonl size and mtime this cache was built from.
+// The bool is false when the cache has no signature.
+func (s *Store) Signature() (ticket.LogSig, bool, error) {
+	return s.storedSig()
+}
+
+// HasTicket reports whether id is in the cache.
+// A missing id is false, nil.
+func (s *Store) HasTicket(id string) (bool, error) {
+	_, err := s.Ticket(id)
+	if err == nil {
+		return true, nil
+	}
+	var pe *pkerr.Error
+	if errors.As(err, &pe) && pe.Code == pkerr.NotFound {
+		return false, nil
+	}
+	return false, err
+}
+
 // RepoTags returns the Repo's current Tags in byte order.
 // A Repo with none returns an empty slice.
 func (s *Store) RepoTags(repo string) ([]string, error) {

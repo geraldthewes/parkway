@@ -70,6 +70,26 @@ func BenchmarkUpdate(b *testing.B) {
 	}
 }
 
+// BenchmarkUpdateAddTag times pk update --add-tag over a current 5,000-ticket
+// index. The tag is already on the repo, so the command does not ask.
+// go test does not run it; there is no wall-clock gate.
+func BenchmarkUpdateAddTag(b *testing.B) {
+	home := benchTicketHome(b)
+	env := []string{"PARKWAY_HOME=" + home}
+	var stdout, stderr bytes.Buffer
+	if code := cli.Run([]string{"tag", "create", "jobforge", "queues"}, env, &stdout, &stderr); code != 0 {
+		b.Fatalf("tag create exit %d\n%s", code, stderr.String())
+	}
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		stdout.Reset()
+		stderr.Reset()
+		if code := cli.Run([]string{"update", "jobforge-00000001-ticket", "--add-tag", "queues"}, env, &stdout, &stderr); code != 0 {
+			b.Fatalf("update --add-tag exit %d\n%s", code, stderr.String())
+		}
+	}
+}
+
 func benchTicketHome(b *testing.B) string {
 	b.Helper()
 	home := b.TempDir()

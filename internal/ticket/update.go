@@ -27,9 +27,21 @@ func Update(home, rawID string, ops []Op, project func(string) error) (Ticket, e
 	return UpdateAllowing(home, rawID, ops, nil, project)
 }
 
+// TagIndex is a cache of Repo tags and Ticket ids.
+// Signature is the ops.jsonl size and mtime the cache was built from.
+// The bool is false when the cache has not stored a signature.
+type TagIndex interface {
+	Signature() (LogSig, bool, error)
+	RepoTags(repo string) ([]string, error)
+	HasTicket(id string) (bool, error)
+}
+
 // MissingTags reports distinct --add-tag spellings the Repo does not have,
 // in flag order. It validates ops and the Ticket before reporting any.
-func MissingTags(home, rawID string, ops []Op) ([]string, error) {
+// When idx has the same ops.jsonl signature StatLog reports, the Repo's tags
+// come from that cache. A nil idx, a missing signature, or a different
+// signature folds the log. The caller still folds under its lock before appending.
+func MissingTags(home, rawID string, ops []Op, idx TagIndex) ([]string, error) {
 	if err := validateOps(ops); err != nil {
 		return nil, err
 	}
@@ -44,6 +56,15 @@ func MissingTags(home, rawID string, ops []Op) ([]string, error) {
 	if !repoKnown(repos, repo) {
 		return nil, pkerr.New(pkerr.NotFound, fmt.Sprintf("unknown ticket %q", rawID))
 	}
+	if idx != nil {
+		tags, fresh, err := tagsFromIndex(home, rawID, repo, idx)
+		if err != nil {
+			return nil, err
+		}
+		if fresh {
+			return missingTagSpellings(tags, ops), nil
+		}
+	}
 	tickets, tags, err := readFold(home, repos)
 	if err != nil {
 		return nil, err
@@ -52,6 +73,34 @@ func MissingTags(home, rawID string, ops []Op) ([]string, error) {
 		return nil, pkerr.New(pkerr.NotFound, fmt.Sprintf("unknown ticket %q", rawID))
 	}
 	return missingTagSpellings(tags[repo], ops), nil
+}
+
+// tagsFromIndex reports the Repo's tags when the cache signature matches the log.
+// fresh is false when the cache cannot answer, and the caller folds instead.
+func tagsFromIndex(home, id, repo string, idx TagIndex) ([]string, bool, error) {
+	sig, err := StatLog(home)
+	if err != nil {
+		return nil, false, err
+	}
+	stored, ok, err := idx.Signature()
+	if err != nil {
+		return nil, false, err
+	}
+	if !ok || stored != sig {
+		return nil, false, nil
+	}
+	has, err := idx.HasTicket(id)
+	if err != nil {
+		return nil, false, err
+	}
+	if !has {
+		return nil, false, pkerr.New(pkerr.NotFound, fmt.Sprintf("unknown ticket %q", id))
+	}
+	tags, err := idx.RepoTags(repo)
+	if err != nil {
+		return nil, false, err
+	}
+	return tags, true, nil
 }
 
 // UpdateAllowing appends tag_create for each distinct new spelling in allow,

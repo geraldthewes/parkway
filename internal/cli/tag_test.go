@@ -17,6 +17,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/geraldthewes/parkway/internal/cli"
+	"github.com/geraldthewes/parkway/internal/index"
 	"github.com/geraldthewes/parkway/internal/ticket"
 )
 
@@ -624,6 +625,70 @@ func TestUpdateKeepsConfirmedTagWhenTicketAppendFails(t *testing.T) {
 		if tkt.ID == id && len(tkt.Tags) != 0 {
 			t.Fatalf("ticket tags = %v, want none", tkt.Tags)
 		}
+	}
+}
+
+func TestMissingTagsUsesCurrentIndexWithoutReadingTheLog(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("read denial depends on DAC, which euid 0 bypasses")
+	}
+	home := filepath.Join(t.TempDir(), "parkway")
+	addJobforge(t, home)
+	const id = "jobforge-00000001-ticket"
+	writeTicket(t, home, ticketDoc{
+		ID: id, Repo: "jobforge", Title: "Retry storm", Status: "open",
+		CreatedAt: stamp, UpdatedAt: stamp, Body: "body\n",
+	})
+	if _, stderr, code := runPK(t, home, "tag", "create", "jobforge", "queues"); code != 0 {
+		t.Fatalf("create exit %d\n%s", code, stderr)
+	}
+	logPath := filepath.Join(home, "ops.jsonl")
+	if err := os.Chmod(logPath, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.Chmod(logPath, 0o600); err != nil {
+			t.Errorf("chmod %s: %v", logPath, err)
+		}
+	})
+	store, err := index.Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { store.Close() })
+	ops := []ticket.Op{{Kind: "add-tag", Value: "queues"}, {Kind: "add-tag", Value: "other"}}
+	missing, err := ticket.MissingTags(home, id, ops, store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(missing) != 1 || missing[0] != "other" {
+		t.Fatalf("missing = %v", missing)
+	}
+}
+
+func TestMissingTagsFoldsWhenTheIndexSignatureIsStale(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "parkway")
+	addJobforge(t, home)
+	const id = "jobforge-00000001-ticket"
+	writeTicket(t, home, ticketDoc{
+		ID: id, Repo: "jobforge", Title: "Retry storm", Status: "open",
+		CreatedAt: stamp, UpdatedAt: stamp, Body: "body\n",
+	})
+	if _, stderr, code := runPK(t, home, "list", "jobforge"); code != 0 {
+		t.Fatalf("list exit %d\n%s", code, stderr)
+	}
+	appendRawOp(t, home, `{"v":1,"op_id":"01ARZ3NDEKTSV4RRFFQ69G5FAW","at":"2026-12-17T14:00:00Z","actor":"00000000000000000000000000","repo":"jobforge","op":"tag_create","tag":"queues"}`)
+	store, err := index.Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { store.Close() })
+	missing, err := ticket.MissingTags(home, id, []ticket.Op{{Kind: "add-tag", Value: "queues"}}, store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(missing) != 0 {
+		t.Fatalf("stale index hid queues: %v", missing)
 	}
 }
 
