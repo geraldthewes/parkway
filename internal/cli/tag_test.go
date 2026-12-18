@@ -220,6 +220,46 @@ func TestTagCreateRejectsUnknownRepo(t *testing.T) {
 	}
 }
 
+func TestTagNotFoundJSONCodes(t *testing.T) {
+	t.Run("create_missing_repo", func(t *testing.T) {
+		home := filepath.Join(t.TempDir(), "parkway")
+		stdout, stderr, code := runPK(t, home, "--json", "tag", "create", "missing", "queues")
+		if code != 1 || stderr != "" {
+			t.Fatalf("exit %d\n%s\n%s", code, stdout, stderr)
+		}
+		env := decodeEnv(t, stdout)
+		if env.Error == nil || env.Error.Code != "not_found" {
+			t.Fatalf("error = %+v", env.Error)
+		}
+	})
+	t.Run("list_missing_repo", func(t *testing.T) {
+		home := filepath.Join(t.TempDir(), "parkway")
+		stdout, stderr, code := runPK(t, home, "--json", "tag", "list", "missing")
+		if code != 1 || stderr != "" {
+			t.Fatalf("exit %d\n%s\n%s", code, stdout, stderr)
+		}
+		env := decodeEnv(t, stdout)
+		if env.Error == nil || env.Error.Code != "not_found" {
+			t.Fatalf("error = %+v", env.Error)
+		}
+	})
+	t.Run("delete_absent_tag", func(t *testing.T) {
+		home := filepath.Join(t.TempDir(), "parkway")
+		addJobforge(t, home)
+		stdout, stderr, code := runPK(t, home, "--json", "tag", "delete", "jobforge", "absent")
+		if code != 1 || stderr != "" {
+			t.Fatalf("exit %d\n%s\n%s", code, stdout, stderr)
+		}
+		env := decodeEnv(t, stdout)
+		if env.Error == nil || env.Error.Code != "not_found" {
+			t.Fatalf("error = %+v", env.Error)
+		}
+		if _, err := os.Stat(filepath.Join(home, "ops.jsonl")); !os.IsNotExist(err) {
+			t.Fatalf("missing delete appended an op: %v", err)
+		}
+	})
+}
+
 func TestTagCommandsUsage(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "parkway")
 	cases := [][]string{
