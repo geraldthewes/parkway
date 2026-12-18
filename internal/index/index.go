@@ -43,6 +43,12 @@ const logStateSchema = `CREATE TABLE IF NOT EXISTS log_state (
   mtime_nsec INTEGER NOT NULL
 )`
 
+const repoTagsSchema = `CREATE TABLE IF NOT EXISTS repo_tags (
+  repo TEXT NOT NULL,
+  tag TEXT NOT NULL,
+  PRIMARY KEY (repo, tag)
+)`
+
 const upsertSQL = `INSERT INTO tickets (
   id, repo, title, status, priority, tags, branch, external_id, external_url,
   created_at, updated_at, body, file_mtime_nsec, file_size
@@ -79,6 +85,9 @@ func Open(home string) (*Store, error) {
 		return nil, closeDB(db, err)
 	}
 	if _, err := db.Exec(logStateSchema); err != nil {
+		return nil, closeDB(db, err)
+	}
+	if _, err := db.Exec(repoTagsSchema); err != nil {
 		return nil, closeDB(db, err)
 	}
 	if err := os.Chmod(dbPath, 0o600); err != nil {
@@ -137,11 +146,15 @@ func (s *Store) syncLog(home string) error {
 	if err != nil {
 		return err
 	}
-	tickets, err := ticket.ReplayLog(data)
+	registered, err := ticket.RegisteredRepos(home)
 	if err != nil {
 		return err
 	}
-	return s.ReplaceFromLog(home, tickets, readSig)
+	tickets, tags, err := ticket.Fold(data, registered)
+	if err != nil {
+		return err
+	}
+	return s.ReplaceFromLog(home, tickets, tags, readSig)
 }
 
 func (s *Store) storedSig() (ticket.LogSig, bool, error) {
@@ -156,9 +169,9 @@ func (s *Store) storedSig() (ticket.LogSig, bool, error) {
 	return sig, true, nil
 }
 
-// ReplaceFromLog replaces every cached ticket and records sig in one transaction.
-// A failure leaves the previous rows and signature in place.
-func (s *Store) ReplaceFromLog(home string, tickets []ticket.Ticket, sig ticket.LogSig) error {
+// ReplaceFromLog replaces every cached ticket and Repo tag and records sig
+// in one transaction. A failure leaves the previous rows and signature in place.
+func (s *Store) ReplaceFromLog(home string, tickets []ticket.Ticket, tags map[string][]string, sig ticket.LogSig) error {
 	parsed := make([]Parsed, len(tickets))
 	for i, tkt := range tickets {
 		size, mtime := projectionStat(home, tkt)
@@ -179,6 +192,16 @@ func (s *Store) ReplaceFromLog(home string, tickets []ticket.Ticket, sig ticket.
 	if _, err := tx.Exec(`DELETE FROM tickets`); err != nil {
 		return rollback(tx, err)
 	}
+	if _, err := tx.Exec(`DELETE FROM repo_tags`); err != nil {
+		return rollback(tx, err)
+	}
+	for repo, names := range tags {
+		for _, tag := range names {
+			if _, err := tx.Exec(`INSERT INTO repo_tags (repo, tag) VALUES (?, ?)`, repo, tag); err != nil {
+				return rollback(tx, err)
+			}
+		}
+	}
 	if err := applyTx(tx, nil, rows); err != nil {
 		return rollback(tx, err)
 	}
@@ -197,6 +220,50 @@ func projectionStat(home string, tkt ticket.Ticket) (int64, int64) {
 		return 0, 0
 	}
 	return info.Size(), info.ModTime().UnixNano()
+}
+
+// Signature is the ops.jsonl size and mtime this cache was built from.
+// The bool is false when the cache has no signature.
+func (s *Store) Signature() (ticket.LogSig, bool, error) {
+	return s.storedSig()
+}
+
+// HasTicket reports whether id is in the cache.
+// A missing id is false, nil.
+func (s *Store) HasTicket(id string) (bool, error) {
+	_, err := s.Ticket(id)
+	if err == nil {
+		return true, nil
+	}
+	var pe *pkerr.Error
+	if errors.As(err, &pe) && pe.Code == pkerr.NotFound {
+		return false, nil
+	}
+	return false, err
+}
+
+// RepoTags returns the Repo's current Tags in byte order.
+// A Repo with none returns an empty slice.
+func (s *Store) RepoTags(repo string) ([]string, error) {
+	rows, err := s.db.Query(`SELECT tag FROM repo_tags WHERE repo = ? ORDER BY tag`, repo)
+	if err != nil {
+		return nil, err
+	}
+	out := []string{}
+	for rows.Next() {
+		var tag string
+		if err = rows.Scan(&tag); err != nil {
+			break
+		}
+		out = append(out, tag)
+	}
+	if err == nil {
+		err = rows.Err()
+	}
+	if err = closeRows(rows, err); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // Ticket reads one cached Ticket. The id is canonical.

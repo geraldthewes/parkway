@@ -39,11 +39,11 @@ The Markdown file for one **Ticket**. It is a projection of the **Op log**. A di
 _Avoid_: source of truth
 
 **Op**:
-An immutable record that a **Ticket** was created or that some of its fields changed. This is implemented, per ADR 0002.
+An immutable record that a **Ticket** was created, that some of its fields changed, or that a **Repo** gained or lost a **Tag**, per ADR 0002 and ADR 0005.
 _Avoid_: edit, patch, commit
 
 **Op log**:
-The append-only sequence of **Ops**. It is the **Ticket** record, per ADR 0002. The **Ticket file** and `index.sqlite` are projections of it.
+The append-only sequence of **Ops**. It is the record of the **Tickets** and of each **Repo**'s **Tags**, per ADR 0002 and ADR 0005. The **Ticket file** and `index.sqlite` are projections of it.
 _Avoid_: index, journal
 
 **Actor**:
@@ -55,8 +55,8 @@ The optional urgency of a **Ticket**: low, medium, high, or critical.
 _Avoid_: severity
 
 **Tag**:
-A label set on a **Ticket**.
-_Avoid_: default tag
+A grouping name that belongs to one **Repo** and is carried by that **Repo**'s **Tickets**, per ADR 0005. It remains in the **Repo** when no **Ticket** carries it, a **Ticket** can keep it after it has left the **Repo**, and the same spelling for another **Repo** is a different **Tag**.
+_Avoid_: label, alias, default tag
 
 ### Status
 

@@ -213,7 +213,7 @@ Any status may be set from any other. Setting `external_id` does not change stat
 
 ## Writes
 
-A **Ticket** write takes an exclusive advisory lock on `$PARKWAY_HOME/parkway.lock` for the append and both projections. `ops.jsonl` is appended and synced. The **Ticket** file is written to a temporary file in the same directory, synced, and renamed over the target. `pk repo add` takes that lock for the `repos.toml` temp-file replace and does not append an **Op**.
+A **Ticket** or **Tag** write takes an exclusive advisory lock on `$PARKWAY_HOME/parkway.lock` for the append and both projections. `ops.jsonl` is appended and synced. The **Ticket** file is written to a temporary file in the same directory, synced, and renamed over the target. `pk repo add` takes that lock for the `repos.toml` temp-file replace and does not append an **Op**.
 
 Readers do not take the lock. A trailing partial line in `ops.jsonl`, one with no newline, is ignored. A reader may project a **Ticket** it read before a concurrent append. The next `pk show` or `pk reindex` rewrites the file from the log.
 
@@ -223,7 +223,9 @@ An update that leaves every field unchanged appends nothing and does not rewrite
 
 `ops.jsonl` is the **Op log**. Each line is one JSON object and ends with a newline.
 
-Every object has `v`, `op_id`, `at`, `actor`, `repo`, `id`, and `op`. `v` is `1`. `op_id` and `actor` are ULIDs. `at` is the timestamp format above. `id` is a **Ticket id** and `repo` is that id's **Repo**. `op` is `create` or `update`. An unknown field is a `parse` error.
+Every object has `v`, `op_id`, `at`, `actor`, `repo`, and `op`. `v` is `1`. `op_id` and `actor` are ULIDs. `at` is the timestamp format above. `op` is `create`, `update`, `tag_create`, or `tag_delete`. An unknown field is a `parse` error.
+
+A create or update **Op** also has `id`, a **Ticket id** whose **Repo** is `repo`. It has no `tag`. A `tag_create` or `tag_delete` **Op** has `tag` and no `id`. `tag` is a non-empty string with no newline. The spelling is kept as written. `repo` is a registered **Repo** id. A Tag **Op** has no `title`, `body`, `status`, or `changes`. A line that includes `id` on a Tag **Op**, or omits `tag`, is a `parse` error.
 
 A create **Op** also has `title`, `body`, and `status`, and `changes` is absent or empty. `title` is a non-empty single line. `status` is one of the four stored statuses. An update **Op** has a non-empty `changes` array and does not include `title`, `body`, or `status`. Each change has `field` and `value` only. `field` is `title`, `status`, `priority`, `add_tag`, `remove_tag`, `branch`, `external_id`, `external_url`, or `append` (the `pk update` flag name, with a hyphen written as an underscore). The value follows that flag's rule.
 
@@ -235,13 +237,17 @@ A create **Op** also has `title`, `body`, and `status`, and `changes` is absent 
 {"v": 1, "op_id": "01ARZ3NDEKTSV4RRFFQ69G5FAX", "at": "2026-12-10T18:20:00Z", "actor": "01ARZ3NDEKTSV4RRFFQ69G5FAW", "repo": "jobforge", "id": "jobforge-k7m2qx4p-retry-storm", "op": "update", "changes": [{"field": "status", "value": "in-progress"}]}
 ```
 
-Replay applies complete lines in order. A create **Op** adds the **Ticket** and sets `created_at` and `updated_at` to `at`. A second create for that id is a `parse` error. An update **Op** applies each change in order and sets `updated_at` to `at`. An update whose id has no create is a `parse` error.
+```json
+{"v": 1, "op_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV", "at": "2026-12-17T14:00:00Z", "actor": "01ARZ3NDEKTSV4RRFFQ69G5FAW", "repo": "jobforge", "op": "tag_create", "tag": "queue"}
+```
+
+Replay applies complete lines in order. A create **Op** adds the **Ticket** and sets `created_at` and `updated_at` to `at`. A second create for that id is a `parse` error. An update **Op** applies each change in order and sets `updated_at` to `at`. An update whose id has no create is a `parse` error. A `tag_create` **Op** gives that **Repo** the **Tag**. A `tag_delete` **Op** takes it off the **Repo**. The **Repo** has the **Tag** when the latest **Op** for that exact spelling is `tag_create`. Another create or delete for the same spelling is not a `parse` error. Replay does not add a **Tag** because a **Ticket** carries the spelling, and it does not take a spelling off a **Ticket**. A Tag **Op** whose **Repo** is not registered is a `parse` error.
 
 A trailing line with no newline is ignored. When the file has no newline, replay yields no **Tickets**. Any other bad line is a `parse` error that names `ops.jsonl` and the line number, and replay stops. An empty line, JSON that is not one object, an unknown field, and a line that breaks the rules above are that error. The line is not skipped. A rebuild that stops there does not replace the index.
 
 ## Index
 
-`index.sqlite` is a cache. `ops.jsonl` is the **Ticket** record. `repos.toml` remains the **Repo** record.
+`index.sqlite` is a cache. `ops.jsonl` is the record of the **Tickets** and of each **Repo**'s **Tags**. `repos.toml` remains the **Repo** registry.
 
 ```sql
 CREATE TABLE tickets (
@@ -260,11 +266,17 @@ CREATE TABLE tickets (
   file_mtime_nsec INTEGER NOT NULL,
   file_size INTEGER NOT NULL
 );
+
+CREATE TABLE repo_tags (
+  repo TEXT NOT NULL,
+  tag TEXT NOT NULL,
+  PRIMARY KEY (repo, tag)
+);
 ```
 
-`tags` is a JSON array. `file_mtime_nsec` and `file_size` record the projection file at the last index rebuild, or zero when that file is missing. They are not the freshness signal. `pk reindex` rebuilds this table from `ops.jsonl`.
+`tags` is a JSON array. `file_mtime_nsec` and `file_size` record the projection file at the last index rebuild, or zero when that file is missing. They are not the freshness signal. `repo_tags` is the **Repo**'s current **Tags**, one row per spelling. `pk reindex` rebuilds both tables from `ops.jsonl`. It does not add a **Tag** because a **Ticket** carries the spelling.
 
-Before `pk show`, `pk list`, `pk search`, `pk update`, `pk promote`, or `pk repo list` answers, Parkway compares `ops.jsonl` size and mtime with the index. A mismatch replays the log into the index. A missing log is size 0 and mtime 0. Ordering uses `updated_at` descending, then **Ticket id** byte order ascending. `pk show` and `pk reindex` also rewrite **Ticket** files. `pk list`, `pk search`, `pk update`, and `pk promote` do not rewrite files on that refresh. `pk update` still projects the **Ticket** it changes.
+Before `pk show`, `pk list`, `pk search`, `pk update`, `pk promote`, `pk tag list`, or `pk repo list` answers, Parkway compares `ops.jsonl` size and mtime with the index. A mismatch replays the log into the index. A missing log is size 0 and mtime 0. Ordering uses `updated_at` descending, then **Ticket id** byte order ascending. `pk show` and `pk reindex` also rewrite **Ticket** files. `pk list`, `pk search`, `pk update`, `pk promote`, and `pk tag list` do not rewrite files on that refresh. `pk update` still projects the **Ticket** it changes.
 
 `pk list`, `pk show`, `pk update`, and `pk search` stay under 50 ms for 5,000 **Tickets** on a local disk, aside from a cold `pk reindex`, or from `pk show`, `pk list`, `pk search`, `pk update`, `pk promote`, or `pk repo list` replaying the log when `ops.jsonl` size or mtime does not match the index. Ship a benchmark. Do not fail CI on a shared runner's wall clock.
 
@@ -293,9 +305,9 @@ A warning is also one stderr line, `warning: <message>`, with and without `--jso
 | Code | When |
 | --- | --- |
 | `usage` | Missing arguments or unknown flags |
-| `not_found` | Unknown **Repo** or **Ticket id** |
+| `not_found` | Unknown **Repo**, **Ticket id**, or **Tag** |
 | `invalid` | A field value breaks a rule in this spec |
-| `conflict` | The **Repo** id or the remote is already taken |
+| `conflict` | The **Repo** id or the remote is already taken, or a **Tag** delete while an **Open** or **In progress** **Ticket** carries that **Tag** |
 | `parse` | `repos.toml`, `ops.jsonl`, or a stray file under `issues/` cannot be read as this spec requires |
 
 `pk` with no arguments is a usage error that names the commands below.
@@ -397,8 +409,8 @@ Flags, all optional, at least one required:
 | `--title` | Replace the title. Empty or multi-line is `invalid` |
 | `--status` | One of the four statuses |
 | `--priority` | One of the four priorities. `--priority=` clears it |
-| `--add-tag` | Append the tag if it is absent. Repeatable |
-| `--remove-tag` | Remove every equal tag. Repeatable. A missing tag is success |
+| `--add-tag` | Append the tag on the **Ticket** if it is absent. Repeatable. A spelling the **Repo** does not have is confirmed before any append, per below |
+| `--remove-tag` | Remove every equal tag from that **Ticket**. Repeatable. A missing tag is success. This does not append `tag_delete` |
 | `--branch` | Store the name. `--branch=` clears it |
 | `--external-id` | Store the **External ticket** id. `--external-id=` clears it |
 | `--external-url` | Store the url. `--external-url=` clears it |
@@ -408,7 +420,35 @@ Flags apply left to right. An omitted flag leaves the field alone. A present fla
 
 `--append` joins with a blank line when the body is non-empty: trim trailing whitespace on the existing body, write `\n\n`, then the chunk. The chunk is stored as given. The body text is kept when the flag is omitted. The file is re-projected from the log.
 
-`pk update` applies to the log and ignores a hand-edited file. One **Op** records the flags in order. The file projection is one atomic replace. JSON `data` is the show object.
+`pk update` applies to the log and ignores a hand-edited file. One **Op** records the flags in order when the **Ticket** changed. The file projection is one atomic replace. JSON `data` is the show object. `updated_at` moves only when that **Ticket** **Op** is appended.
+
+`--add-tag` of a spelling the **Repo** does not have asks on stderr, when stdin is a terminal and the command did not pass `--json`:
+
+```text
+Do you want to create new tag queues yes/no
+```
+
+The tag in that line is the spelling. The answer is one line from stdin. `yes` and `no` match in either case after trimming space. One question is asked per distinct new spelling, in flag order, and all of them are asked before any append. `no`, any other answer, or EOF is `invalid` and appends nothing. The other flags in that command do not apply. Without a terminal, or with `--json`, the command is `invalid`, prints `tag "<tag>" is not on repo "<repo>"`, and appends nothing. `pk tag create` is how a non-interactive caller creates the **Tag**. An empty tag, or a tag that contains a newline, is `invalid` and does not ask.
+
+`yes` appends one `tag_create` per distinct new spelling that the **Repo** still lacks, then one **Ticket** update if the **Ticket** changed. A `tag_create` that is already durable stays if the **Ticket** append fails. If the **Ticket** already carries the spelling, `yes` still appends `tag_create` and appends no **Ticket** **Op**.
+
+### `pk tag create <repo> <tag>`
+
+Appends `tag_create` and prints the tag name. It does not ask. If the **Repo** already has that **Tag**, it prints the name and appends nothing. An unknown **Repo** is `not_found`. An empty tag or a tag that contains a newline is `invalid`. A **Repo** id that is not letters is `invalid`.
+
+JSON `data`: `{"tag": "queues"}`.
+
+### `pk tag list <repo>`
+
+Prints each current **Tag** name, one per line, in byte order. Names only. A **Tag** no **Ticket** carries is included. A spelling a **Ticket** still carries after `tag_delete` is not. An empty list prints nothing and exits `0`. An unknown **Repo** is `not_found`.
+
+JSON `data`: `{"tags": ["queue"]}`, or `{"tags": []}` when the **Repo** has none.
+
+### `pk tag delete <repo> <tag>`
+
+Appends `tag_delete` and prints the tag name. **Completed** and **Closed** **Tickets** keep the spelling. An **Open** or **In progress** **Ticket** in that **Repo** that carries it is `conflict` and appends nothing. A **Tag** the **Repo** does not have is `not_found` and appends nothing, including when an **Open** **Ticket** still carries the spelling. Another **Repo**'s **Tag** with the same spelling does not block the delete.
+
+JSON `data`: `{"tag": "queues"}`.
 
 ### `pk search <query>`
 
@@ -438,7 +478,7 @@ Human stdout is the same fields as `key: value` lines, null shown as `~`, a blan
 
 ### `pk reindex`
 
-Replays `ops.jsonl`, rebuilds `index.sqlite`, and rewrites each **Ticket** file. It does not change `repos.toml` and does not warn. A directory under `issues/` that is not a registered **Repo** is a `parse` error. A file whose name is not a **Ticket id**, or a file the log does not produce, is a `parse` error. The command names the path. A failed rebuild does not replace the index and does not turn a stray file into an **Op**. A logged **Ticket** whose file was deleted is rewritten.
+Replays `ops.jsonl`, rebuilds `index.sqlite` (both `tickets` and `repo_tags`), and rewrites each **Ticket** file. It does not change `repos.toml` and does not warn. It does not invent a **Tag** from a **Ticket** spelling. A directory under `issues/` that is not a registered **Repo** is a `parse` error. A file whose name is not a **Ticket id**, or a file the log does not produce, is a `parse` error. The command names the path. A failed rebuild does not replace the index and does not turn a stray file into an **Op**. A logged **Ticket** whose file was deleted is rewritten.
 
 JSON `data`: `{"tickets": <n>, "repos": <n>}`.
 
@@ -481,3 +521,7 @@ Each row is a test.
 | 23 | `pk reindex` replays the **Op log** and rewrites **Ticket** files. It does not change `repos.toml` and does not warn. A file the log does not produce, or whose name is not a **Ticket id**, is a `parse` error and does not replace the index |
 | 24 | A file under `issues/` that the log does not produce is a `parse` error on `pk reindex` and names the path |
 | 25 | `--json` success and failure use the envelopes in this spec. A remote mismatch is exit `0` with a warning on stderr and in `warnings` |
+| 26 | `pk tag create jobforge queues` prints `queues` and appends one `tag_create`. A second create prints `queues` and appends nothing. `pk tag list jobforge` prints each **Tag** name in byte order. An empty list prints nothing and exits `0` |
+| 27 | `pk tag delete` of a **Tag** an **Open** or **In progress** **Ticket** carries is `conflict` and appends nothing. After that **Ticket** is **Completed**, delete prints the name, appends `tag_delete`, and `pk tag list` omits it. `pk list --status completed --tag` still finds the **Ticket**. Moving it back to **Open** leaves the spelling, and a second delete is `not_found` |
+| 28 | `pk update --add-tag` of a new **Tag** without a terminal is `invalid` and does not change the **Ticket**. On a terminal, `no` appends nothing. `yes` appends `tag_create` and, when the **Ticket** changed, one update. `--json` on a terminal does not ask. Two new spellings ask twice, then append two `tag_create` **Ops** and one update. `--remove-tag` does not append `tag_delete` |
+| 29 | `pk reindex` rebuilds **Tags** from Tag **Ops**. A **Ticket** spelling with no Tag **Op** is not a **Tag**. A Tag **Op** for an unregistered **Repo**, or a Tag **Op** that includes `id`, is `parse` and does not replace the index |
