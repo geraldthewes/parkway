@@ -703,6 +703,7 @@ func assertShowObject(t *testing.T, stdout, title, slug string) {
 				Title       string   `json:"title"`
 				Status      string   `json:"status"`
 				Priority    *string  `json:"priority"`
+				Type        *string  `json:"type"`
 				Tags        []string `json:"tags"`
 				Branch      *string  `json:"branch"`
 				ExternalID  *string  `json:"external_id"`
@@ -724,7 +725,7 @@ func assertShowObject(t *testing.T, stdout, title, slug string) {
 	if !strings.HasSuffix(ticket.ID, "-"+slug) || ticket.Repo != "jobforge" || ticket.Title != title || ticket.Status != "open" {
 		t.Fatalf("ticket = %+v", ticket)
 	}
-	if ticket.Priority != nil || ticket.Branch != nil || ticket.ExternalID != nil || ticket.ExternalURL != nil {
+	if ticket.Priority != nil || ticket.Type != nil || ticket.Branch != nil || ticket.ExternalID != nil || ticket.ExternalURL != nil {
 		t.Fatalf("optional fields set: %+v", ticket)
 	}
 	if len(ticket.Tags) != 0 || ticket.Body != builtinBody || ticket.Path != "issues/jobforge/"+ticket.ID+".md" {
@@ -741,7 +742,7 @@ func assertShowObject(t *testing.T, stdout, title, slug string) {
 	if err := json.Unmarshal([]byte(stdout), &raw); err != nil {
 		t.Fatal(err)
 	}
-	for _, key := range []string{"priority", "branch", "external_id", "external_url"} {
+	for _, key := range []string{"priority", "type", "branch", "external_id", "external_url"} {
 		if string(raw.Data.Ticket[key]) != "null" {
 			t.Fatalf("%s = %s", key, raw.Data.Ticket[key])
 		}
