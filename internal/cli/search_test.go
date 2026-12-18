@@ -399,6 +399,7 @@ func TestSearchJSONUsesListShape(t *testing.T) {
 				Title      string   `json:"title"`
 				Status     string   `json:"status"`
 				Priority   *string  `json:"priority"`
+				Type       *string  `json:"type"`
 				Tags       []string `json:"tags"`
 				Branch     *string  `json:"branch"`
 				ExternalID *string  `json:"external_id"`
@@ -416,7 +417,7 @@ func TestSearchJSONUsesListShape(t *testing.T) {
 	if got.ID != "jobforge-00000001-ticket" || got.Repo != "jobforge" || got.Title != "Worker retry storm when queue broker hiccups" || got.Status != "open" {
 		t.Fatalf("ticket = %+v", got)
 	}
-	if got.Priority == nil || *got.Priority != "high" || strings.Join(got.Tags, ",") != "queue" || got.Branch != nil || got.ExternalID != nil || got.UpdatedAt != stamp {
+	if got.Priority == nil || *got.Priority != "high" || got.Type != nil || strings.Join(got.Tags, ",") != "queue" || got.Branch != nil || got.ExternalID != nil || got.UpdatedAt != stamp {
 		t.Fatalf("ticket = %+v", got)
 	}
 	var raw struct {
@@ -432,16 +433,43 @@ func TestSearchJSONUsesListShape(t *testing.T) {
 			t.Fatalf("search object includes %s: %s", key, stdout)
 		}
 	}
-	if string(raw.Data.Tickets[0]["branch"]) != "null" || string(raw.Data.Tickets[0]["external_id"]) != "null" {
+	if string(raw.Data.Tickets[0]["branch"]) != "null" || string(raw.Data.Tickets[0]["external_id"]) != "null" || string(raw.Data.Tickets[0]["type"]) != "null" {
 		t.Fatalf("nulls = %s", stdout)
 	}
 	if string(raw.Data.Tickets[0]["tags"]) != `["queue"]` {
 		t.Fatalf("tags = %s", raw.Data.Tickets[0]["tags"])
 	}
 
+	if _, stderr, code := runPK(t, home, "update", "jobforge-00000001-ticket", "--type", "docs"); code != 0 {
+		t.Fatalf("set type: exit %d\n%s", code, stderr)
+	}
+	stdout, stderr, code = runPK(t, home, "search", "--json", "storm")
+	if code != 0 || stderr != "" {
+		t.Fatalf("typed search exit %d\n%s\n%s", code, stdout, stderr)
+	}
+	if err := json.Unmarshal([]byte(stdout), &raw); err != nil {
+		t.Fatal(err)
+	}
+	if len(raw.Data.Tickets) != 1 || string(raw.Data.Tickets[0]["type"]) != `"docs"` {
+		t.Fatalf("type = %s", stdout)
+	}
+
 	stdout, stderr, code = runPK(t, home, "--json", "search", "absent")
 	if code != 0 || stderr != "" || !strings.Contains(stdout, `"tickets":[]`) {
 		t.Fatalf("empty stdout = %s exit %d\n%s", stdout, code, stderr)
+	}
+
+	logText := string(mustRead(t, filepath.Join(home, "ops.jsonl")))
+	stdout, stderr, code = runPK(t, home, "--json", "search", "x", "--type", "feature")
+	if code != 1 || stderr != "" {
+		t.Fatalf("feature exit %d\nstdout %q\nstderr %s", code, stdout, stderr)
+	}
+	failure := decodeEnv(t, stdout)
+	if failure.Error == nil || failure.Error.Code != "invalid" || !strings.Contains(failure.Error.Message, "feature") {
+		t.Fatalf("error = %+v", failure.Error)
+	}
+	if got := string(mustRead(t, filepath.Join(home, "ops.jsonl"))); got != logText {
+		t.Fatalf("invalid type wrote the log:\n%s", got)
 	}
 }
 

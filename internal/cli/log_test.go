@@ -87,7 +87,7 @@ func TestBrokenLogDoesNotReplaceTheIndex(t *testing.T) {
 	}
 	env := decodeEnv(t, stdout)
 	if env.Error == nil || env.Error.Code != "parse" || !strings.Contains(env.Error.Message, "ops.jsonl") {
-		t.Fatalf("error = %+v", env.Error)
+		t.Errorf("error = %+v", env.Error)
 	}
 	if got := indexTitles(t, home); got["jobforge-00000001-ticket"] != "Kept" {
 		t.Fatalf("index = %+v", got)

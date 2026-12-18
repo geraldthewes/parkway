@@ -22,8 +22,25 @@ func TestUpdateTypeAppendsAnOp(t *testing.T) {
 		t.Fatalf("ops.jsonl = %s, want the create op kept", logText)
 	}
 	appended := strings.TrimPrefix(logText, before)
-	if !strings.Contains(appended, `"op":"update"`) || !strings.Contains(appended, `"field":"type","value":"feat"`) {
-		t.Fatalf("appended op = %s", appended)
+	var updates int
+	for _, line := range strings.Split(strings.TrimRight(appended, "\n"), "\n") {
+		var op struct {
+			Kind    string `json:"op"`
+			Changes []struct {
+				Field string `json:"field"`
+				Value string `json:"value"`
+			} `json:"changes"`
+		}
+		if err := json.Unmarshal([]byte(line), &op); err != nil {
+			t.Fatalf("op %q: %v", line, err)
+		}
+		updates++
+		if op.Kind != "update" || len(op.Changes) != 1 || op.Changes[0].Field != "type" || op.Changes[0].Value != "feat" {
+			t.Fatalf("op = %+v", op)
+		}
+	}
+	if updates != 1 {
+		t.Fatalf("update ops = %d, want 1\n%s", updates, appended)
 	}
 	got := showType(t, home, id)
 	if got == nil || *got != "feat" {
@@ -44,7 +61,7 @@ func TestUpdateTypeAppendsAnOp(t *testing.T) {
 	}
 }
 
-func TestUpdateTypeClearsRejectsAndReplaces(t *testing.T) {
+func TestUpdateTypeRejectsAnInvalidNoun(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "parkway")
 	addJobforge(t, home)
 	id := newOpenTicket(t, home, "Retry storm")
@@ -67,8 +84,17 @@ func TestUpdateTypeClearsRejectsAndReplaces(t *testing.T) {
 	if got := showType(t, home, id); got == nil || *got != "fix" {
 		t.Fatalf("type after reject = %v", got)
 	}
+}
 
-	stdout, stderr, code = runPK(t, home, "update", id, "--type", "fix", "--type", "docs")
+func TestUpdateTypeReplacesTheStoredNoun(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "parkway")
+	addJobforge(t, home)
+	id := newOpenTicket(t, home, "Retry storm")
+	if _, stderr, code := runPK(t, home, "update", id, "--type", "fix"); code != 0 {
+		t.Fatalf("set fix: exit %d\n%s", code, stderr)
+	}
+
+	stdout, stderr, code := runPK(t, home, "update", id, "--type", "fix", "--type", "docs")
 	if code != 0 || stderr != "" || stdout != id+"\n" {
 		t.Fatalf("replace stdout %q exit %d\n%s", stdout, code, stderr)
 	}
@@ -87,9 +113,18 @@ func TestUpdateTypeClearsRejectsAndReplaces(t *testing.T) {
 	if got := showType(t, home, id); got == nil || *got != "docs" {
 		t.Fatalf("type after status = %v", got)
 	}
+}
+
+func TestUpdateTypeClears(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "parkway")
+	addJobforge(t, home)
+	id := newOpenTicket(t, home, "Retry storm")
+	if _, stderr, code := runPK(t, home, "update", id, "--type", "docs"); code != 0 {
+		t.Fatalf("set docs: exit %d\n%s", code, stderr)
+	}
 
 	beforeClear := string(mustRead(t, filepath.Join(home, "ops.jsonl")))
-	stdout, stderr, code = runPK(t, home, "update", id, "--type=")
+	stdout, stderr, code := runPK(t, home, "update", id, "--type=")
 	if code != 0 || stderr != "" || stdout != id+"\n" {
 		t.Fatalf("clear stdout %q exit %d\n%s", stdout, code, stderr)
 	}
