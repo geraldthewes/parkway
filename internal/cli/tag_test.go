@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -32,24 +33,24 @@ func openPTY(t *testing.T) (*os.File, *os.File) {
 	t.Helper()
 	master, err := os.OpenFile("/dev/ptmx", os.O_RDWR, 0)
 	if err != nil {
-		t.Fatal(err)
+		t.Skipf("pty unsupported: %v", err)
 	}
 	t.Cleanup(func() { master.Close() })
 	var n uint32
 	if err := ioctl(master, unix.TIOCGPTN, uintptr(unsafe.Pointer(&n))); err != nil {
-		t.Fatal(err)
+		t.Skipf("pty unsupported: %v", err)
 	}
 	var unlock int32
 	if err := ioctl(master, unix.TIOCSPTLCK, uintptr(unsafe.Pointer(&unlock))); err != nil {
-		t.Fatal(err)
+		t.Skipf("pty unsupported: %v", err)
 	}
 	slave, err := os.OpenFile("/dev/pts/"+strconv.Itoa(int(n)), os.O_RDWR|unix.O_NOCTTY, 0)
 	if err != nil {
-		t.Fatal(err)
+		t.Skipf("pty unsupported: %v", err)
 	}
 	t.Cleanup(func() { slave.Close() })
 	if !isatty.IsTerminal(slave.Fd()) {
-		t.Fatal("pty slave is not a terminal")
+		t.Skip("pty slave is not a terminal")
 	}
 	return master, slave
 }
@@ -62,21 +63,92 @@ func ioctl(f *os.File, req uint, arg uintptr) error {
 	return nil
 }
 
-func writePTY(t *testing.T, master *os.File, answer string) {
+// ptyHardCap bounds a hang. A command that finishes, or that settles blocked
+// on stdin, returns well inside it.
+const ptyHardCap = 30 * time.Second
+
+// runAnswered writes answer, then runs args. If the command parks in
+// readAnswer after consuming that answer, the master is closed so the
+// extra read returns. The prompt is what shows the command saw a terminal;
+// a parked readAnswer is that same wait, without a fixed sleep.
+func runAnswered(t *testing.T, home string, master, slave *os.File, answer string, args ...string) (string, string, int) {
 	t.Helper()
 	if _, err := io.WriteString(master, answer); err != nil {
 		t.Fatal(err)
 	}
-	closePTYSoon(master)
+	var stdout, stderr bytes.Buffer
+	var code int
+	done := make(chan struct{})
+	go func() {
+		code = cli.RunIO(args, []string{"PARKWAY_HOME=" + home}, slave, &stdout, &stderr)
+		close(done)
+	}()
+	waitCommand(t, done, master, true, "command did not finish")
+	return stdout.String(), stderr.String(), code
 }
 
-// closePTYSoon closes master after the command has seen a terminal.
-// A later read then gets EOF instead of blocking.
-func closePTYSoon(master *os.File) {
+// runNoStdin runs args and fails if the command waits on stdin.
+// Quiescence is the command returning, or settling inside readAnswer.
+func runNoStdin(t *testing.T, home string, master, slave *os.File, why string, args ...string) (string, string, int) {
+	t.Helper()
+	var stdout, stderr string
+	var code int
+	done := make(chan struct{})
 	go func() {
-		time.Sleep(200 * time.Millisecond)
-		master.Close()
+		stdout, stderr, code = runIO(t, home, slave, args...)
+		close(done)
 	}()
+	waitCommand(t, done, master, false, why)
+	return stdout, stderr, code
+}
+
+// waitCommand waits until done. A readAnswer that stays on the stack across
+// two polls is parked: the command has seen the terminal and is waiting on
+// stdin. closeOnRead closes master so that read ends. Otherwise parking,
+// and the hard cap, fail with why.
+func waitCommand(t *testing.T, done <-chan struct{}, master *os.File, closeOnRead bool, why string) {
+	t.Helper()
+	deadline := time.NewTimer(ptyHardCap)
+	defer deadline.Stop()
+	tick := time.NewTicker(10 * time.Millisecond)
+	defer tick.Stop()
+	parked := false
+	for {
+		select {
+		case <-done:
+			return
+		case <-tick.C:
+			if !blockedInReadAnswer() {
+				parked = false
+				continue
+			}
+			if !parked {
+				parked = true
+				continue
+			}
+			master.Close()
+			<-done
+			if !closeOnRead {
+				t.Fatal(why)
+			}
+			return
+		case <-deadline.C:
+			master.Close()
+			<-done
+			t.Fatal(why)
+		}
+	}
+}
+
+func blockedInReadAnswer() bool {
+	buf := make([]byte, 64<<10)
+	for {
+		n := runtime.Stack(buf, true)
+		if n < len(buf) {
+			return bytes.Contains(buf[:n], []byte("readAnswer("))
+		}
+		buf = make([]byte, len(buf)*2)
+	}
 }
 
 type loggedOp struct {
@@ -432,8 +504,7 @@ func TestUpdateAddTagOnATerminal(t *testing.T) {
 	before := string(mustRead(t, filepath.Join(home, "ops.jsonl")))
 
 	master, slave := openPTY(t)
-	writePTY(t, master, "no\n")
-	stdout, stderr, code := runIO(t, home, slave, "update", id, "--status", "closed", "--add-tag", "queues")
+	stdout, stderr, code := runAnswered(t, home, master, slave, "no\n", "update", id, "--status", "closed", "--add-tag", "queues")
 	if code != 1 || stdout != "" || !strings.Contains(stderr, "Do you want to create new tag queues yes/no\n") || !strings.Contains(stderr, "was not confirmed") {
 		t.Fatalf("no stdout %q exit %d\nstderr %q", stdout, code, stderr)
 	}
@@ -446,8 +517,7 @@ func TestUpdateAddTagOnATerminal(t *testing.T) {
 	}
 
 	master, slave = openPTY(t)
-	writePTY(t, master, "yes\n")
-	stdout, stderr, code = runIO(t, home, slave, "update", id, "--add-tag", "queues")
+	stdout, stderr, code = runAnswered(t, home, master, slave, "yes\n", "update", id, "--add-tag", "queues")
 	if code != 0 || stderr != "Do you want to create new tag queues yes/no\n" || stdout != id+"\n" {
 		t.Fatalf("yes stdout %q exit %d\nstderr %q", stdout, code, stderr)
 	}
@@ -460,8 +530,7 @@ func TestUpdateAddTagOnATerminal(t *testing.T) {
 	}
 
 	master, slave = openPTY(t)
-	writePTY(t, master, "yes\n")
-	stdout, stderr, code = runIO(t, home, slave, "update", id, "--add-tag", "broker", "--add-tag", "broker")
+	stdout, stderr, code = runAnswered(t, home, master, slave, "yes\n", "update", id, "--add-tag", "broker", "--add-tag", "broker")
 	if code != 0 || stdout != id+"\n" || stderr != "Do you want to create new tag broker yes/no\n" {
 		t.Fatalf("duplicate ask stdout %q exit %d\nstderr %q", stdout, code, stderr)
 	}
@@ -470,16 +539,14 @@ func TestUpdateAddTagOnATerminal(t *testing.T) {
 	}
 
 	master, slave = openPTY(t)
-	writePTY(t, master, "YES\n")
-	stdout, stderr, code = runIO(t, home, slave, "update", id, "--add-tag", "Queue")
+	stdout, stderr, code = runAnswered(t, home, master, slave, "YES\n", "update", id, "--add-tag", "Queue")
 	if code != 0 || stdout != id+"\n" {
 		t.Fatalf("YES stdout %q exit %d\n%s", stdout, code, stderr)
 	}
 
 	master, slave = openPTY(t)
-	writePTY(t, master, "yes\n")
 	logBefore := string(mustRead(t, filepath.Join(home, "ops.jsonl")))
-	stdout, stderr, code = runIO(t, home, slave, "update", id, "--status", "in-progress", "--add-tag", "left", "--add-tag", "right")
+	stdout, stderr, code = runAnswered(t, home, master, slave, "yes\n", "update", id, "--status", "in-progress", "--add-tag", "left", "--add-tag", "right")
 	if code != 1 || stdout != "" {
 		t.Fatalf("one yes stdout %q exit %d\n%s", stdout, code, stderr)
 	}
@@ -495,8 +562,7 @@ func TestUpdateAddTagOnATerminal(t *testing.T) {
 	}
 
 	master, slave = openPTY(t)
-	writePTY(t, master, "yes\nyes\n")
-	stdout, stderr, code = runIO(t, home, slave, "update", id, "--status", "in-progress", "--add-tag", "left", "--add-tag", "right")
+	stdout, stderr, code = runAnswered(t, home, master, slave, "yes\nyes\n", "update", id, "--status", "in-progress", "--add-tag", "left", "--add-tag", "right")
 	if code != 0 || stdout != id+"\n" {
 		t.Fatalf("two yes stdout %q exit %d\n%s", stdout, code, stderr)
 	}
@@ -734,20 +800,7 @@ func TestUpdateAddTagJSONOnATerminalDoesNotAsk(t *testing.T) {
 		CreatedAt: stamp, UpdatedAt: stamp, Body: "body\n",
 	})
 	master, slave := openPTY(t)
-	var stdout, stderr string
-	var code int
-	done := make(chan struct{})
-	go func() {
-		stdout, stderr, code = runIO(t, home, slave, "--json", "update", id, "--add-tag", "queues")
-		close(done)
-	}()
-	select {
-	case <-done:
-	case <-time.After(2 * time.Second):
-		master.Close()
-		<-done
-		t.Fatal("--json read stdin")
-	}
+	stdout, stderr, code := runNoStdin(t, home, master, slave, "--json read stdin", "--json", "update", id, "--add-tag", "queues")
 	if code != 1 || stderr != "" {
 		t.Fatalf("exit %d\n%s\n%s", code, stdout, stderr)
 	}
@@ -772,20 +825,7 @@ func TestUpdateAddTagOfAnExistingTagDoesNotAsk(t *testing.T) {
 		t.Fatalf("create exit %d\n%s", code, stderr)
 	}
 	master, slave := openPTY(t)
-	var stdout, stderr string
-	var code int
-	done := make(chan struct{})
-	go func() {
-		stdout, stderr, code = runIO(t, home, slave, "update", id, "--add-tag", "queues")
-		close(done)
-	}()
-	select {
-	case <-done:
-	case <-time.After(2 * time.Second):
-		master.Close()
-		<-done
-		t.Fatal("existing tag read stdin")
-	}
+	stdout, stderr, code := runNoStdin(t, home, master, slave, "existing tag read stdin", "update", id, "--add-tag", "queues")
 	if code != 0 || stderr != "" || stdout != id+"\n" {
 		t.Fatalf("stdout %q exit %d\n%s", stdout, code, stderr)
 	}
@@ -805,8 +845,7 @@ func TestUpdateCreatingATagLeavesUpdatedAtWhenTheTicketDoesNotChange(t *testing.
 	before := showTicket(t, home, id)
 	updates := countKind(readOps(t, home), "update")
 	master, slave := openPTY(t)
-	writePTY(t, master, "yes\n")
-	stdout, stderr, code := runIO(t, home, slave, "update", id, "--add-tag", "queues")
+	stdout, stderr, code := runAnswered(t, home, master, slave, "yes\n", "update", id, "--add-tag", "queues")
 	if code != 0 || stdout != id+"\n" || stderr != "Do you want to create new tag queues yes/no\n" {
 		t.Fatalf("stdout %q exit %d\nstderr %q", stdout, code, stderr)
 	}
@@ -822,8 +861,7 @@ func TestUpdateCreatingATagLeavesUpdatedAtWhenTheTicketDoesNotChange(t *testing.
 	}
 
 	master, slave = openPTY(t)
-	writePTY(t, master, "yes\n")
-	stdout, stderr, code = runIO(t, home, slave, "update", id, "--add-tag", "gone", "--remove-tag", "gone")
+	stdout, stderr, code = runAnswered(t, home, master, slave, "yes\n", "update", id, "--add-tag", "gone", "--remove-tag", "gone")
 	if code != 0 || stdout != id+"\n" {
 		t.Fatalf("add/remove stdout %q exit %d\n%s", stdout, code, stderr)
 	}
@@ -1006,20 +1044,7 @@ func TestTagCreateOnATerminalDoesNotAsk(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "parkway")
 	addJobforge(t, home)
 	master, slave := openPTY(t)
-	var stdout, stderr string
-	var code int
-	done := make(chan struct{})
-	go func() {
-		stdout, stderr, code = runIO(t, home, slave, "tag", "create", "jobforge", "queues")
-		close(done)
-	}()
-	select {
-	case <-done:
-	case <-time.After(2 * time.Second):
-		master.Close()
-		<-done
-		t.Fatal("pk tag create read stdin")
-	}
+	stdout, stderr, code := runNoStdin(t, home, master, slave, "pk tag create read stdin", "tag", "create", "jobforge", "queues")
 	if code != 0 || stderr != "" || stdout != "queues\n" {
 		t.Fatalf("stdout %q exit %d\n%s", stdout, code, stderr)
 	}
