@@ -70,7 +70,9 @@ func confirmNewTags(id string, missing []string, stdin io.Reader, stderr io.Writ
 		return nil, pkerr.New(pkerr.Invalid, fmt.Sprintf("tag %q is not on repo %q", missing[0], repo))
 	}
 	for _, tag := range missing {
-		fmt.Fprintf(stderr, "Do you want to create new tag %s yes/no\n", tag)
+		if _, err := fmt.Fprintf(stderr, "Do you want to create new tag %s yes/no\n", tag); err != nil {
+			return nil, err
+		}
 		answer, err := readAnswer(stdin)
 		if err != nil {
 			return nil, err

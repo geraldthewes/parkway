@@ -627,6 +627,39 @@ func TestUpdateKeepsConfirmedTagWhenTicketAppendFails(t *testing.T) {
 	}
 }
 
+type closedStderr struct{}
+
+func (closedStderr) Write([]byte) (int, error) {
+	return 0, io.ErrClosedPipe
+}
+
+func TestUpdateAddTagPromptWriteFailureCreatesNothing(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "parkway")
+	addJobforge(t, home)
+	const id = "jobforge-00000001-ticket"
+	writeTicket(t, home, ticketDoc{
+		ID: id, Repo: "jobforge", Title: "Retry storm", Status: "open",
+		CreatedAt: stamp, UpdatedAt: stamp, Body: "body\n",
+	})
+	before := string(mustRead(t, filepath.Join(home, "ops.jsonl")))
+	master, slave := openPTY(t)
+	if _, err := io.WriteString(master, "yes\n"); err != nil {
+		t.Fatal(err)
+	}
+	var stdout bytes.Buffer
+	code := cli.RunIO([]string{"update", id, "--add-tag", "queues"}, []string{"PARKWAY_HOME=" + home}, slave, &stdout, closedStderr{})
+	if code == 0 || stdout.Len() != 0 {
+		t.Fatalf("stdout %q exit %d", stdout.String(), code)
+	}
+	if string(mustRead(t, filepath.Join(home, "ops.jsonl"))) != before {
+		t.Fatal("failed prompt appended an op")
+	}
+	got := showTicket(t, home, id)
+	if got.Status != "open" || len(got.Tags) != 0 {
+		t.Fatalf("ticket = %+v", got)
+	}
+}
+
 func TestUpdateAddTagJSONOnATerminalDoesNotAsk(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "parkway")
 	addJobforge(t, home)
