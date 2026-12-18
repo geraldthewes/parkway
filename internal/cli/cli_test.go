@@ -380,28 +380,32 @@ func TestRepoIDsAreCaseSensitive(t *testing.T) {
 func TestRepoAddRejectsInvalidIDs(t *testing.T) {
 	ids := []string{"-x", "x-", "", ".dot", "_under", "a-", "has space", "a/b", "ü", "job-forge", "my.repo", "a_b1", "1forge", "a1"}
 	for _, id := range ids {
-		t.Run(id, func(t *testing.T) {
+		name := subtestToken([]string{id})
+		if name == "" {
+			name = "empty"
+		}
+		t.Run(name, func(t *testing.T) {
 			home := filepath.Join(t.TempDir(), "parkway")
 			stdout, stderr, code := runPK(t, home, "repo", "add", id, "--git-url", "git@github.com:org/jobforge.git")
 			if code != 1 {
-				t.Fatalf("exit = %d, want 1\nstderr:\n%s", code, stderr)
+				t.Fatalf("id %q exit = %d, want 1\nstderr:\n%s", id, code, stderr)
 			}
 			if stdout != "" {
-				t.Fatalf("stdout = %q, want empty", stdout)
+				t.Fatalf("id %q stdout = %q, want empty", id, stdout)
 			}
 			if stderr == "" {
-				t.Fatal("stderr empty")
+				t.Fatalf("id %q stderr empty", id)
 			}
 			if _, err := os.Stat(home); !os.IsNotExist(err) {
 				t.Fatalf("PARKWAY_HOME created for invalid id %q: %v", id, err)
 			}
 			stdout, stderr, code = runPK(t, home, "--json", "repo", "add", id, "--git-url", "git@github.com:org/jobforge.git")
 			if code != 1 {
-				t.Fatalf("json exit = %d\n%s\n%s", code, stdout, stderr)
+				t.Fatalf("id %q json exit = %d\n%s\n%s", id, code, stdout, stderr)
 			}
 			env := decodeEnv(t, stdout)
 			if env.Error == nil || env.Error.Code != "invalid" {
-				t.Fatalf("error = %+v", env.Error)
+				t.Fatalf("id %q error = %+v", id, env.Error)
 			}
 		})
 	}
@@ -410,17 +414,17 @@ func TestRepoAddRejectsInvalidIDs(t *testing.T) {
 func TestRepoAddRejectsURLWithoutSchemeOrHost(t *testing.T) {
 	urls := []string{"not a url", "   ", "http://", "ssh:///org/jobforge", "/org/jobforge"}
 	for _, gitURL := range urls {
-		t.Run(gitURL, func(t *testing.T) {
+		t.Run(subtestToken([]string{gitURL}), func(t *testing.T) {
 			home := filepath.Join(t.TempDir(), "parkway")
 			stdout, stderr, code := runPK(t, home, "repo", "add", "jobforge", "--git-url", gitURL)
 			if code != 1 {
-				t.Fatalf("exit = %d, want 1\nstderr:\n%s", code, stderr)
+				t.Fatalf("url %q exit = %d, want 1\nstderr:\n%s", gitURL, code, stderr)
 			}
 			if stdout != "" {
-				t.Fatalf("stdout = %q, want empty", stdout)
+				t.Fatalf("url %q stdout = %q, want empty", gitURL, stdout)
 			}
 			if stderr == "" {
-				t.Fatal("stderr empty")
+				t.Fatalf("url %q stderr empty", gitURL)
 			}
 			if _, err := os.Stat(home); !os.IsNotExist(err) {
 				t.Fatalf("PARKWAY_HOME created for invalid url %q: %v", gitURL, err)
@@ -428,17 +432,17 @@ func TestRepoAddRejectsURLWithoutSchemeOrHost(t *testing.T) {
 
 			stdout, stderr, code = runPK(t, home, "--json", "repo", "add", "jobforge", "--git-url", gitURL)
 			if code != 1 {
-				t.Fatalf("json exit = %d, want 1\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
+				t.Fatalf("url %q json exit = %d, want 1\nstdout:\n%s\nstderr:\n%s", gitURL, code, stdout, stderr)
 			}
 			if stderr != "" {
-				t.Fatalf("json stderr = %q, want empty", stderr)
+				t.Fatalf("url %q json stderr = %q, want empty", gitURL, stderr)
 			}
 			env := decodeEnv(t, stdout)
 			if env.OK {
-				t.Fatal("ok = true")
+				t.Fatalf("url %q ok = true", gitURL)
 			}
 			if env.Error == nil || env.Error.Code != "invalid" {
-				t.Fatalf("error = %+v", env.Error)
+				t.Fatalf("url %q error = %+v", gitURL, env.Error)
 			}
 		})
 	}

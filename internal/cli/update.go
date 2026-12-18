@@ -10,6 +10,7 @@ import (
 
 	"github.com/mattn/go-isatty"
 
+	"github.com/geraldthewes/parkway/internal/index"
 	"github.com/geraldthewes/parkway/internal/pkerr"
 	"github.com/geraldthewes/parkway/internal/ticket"
 )
@@ -26,7 +27,7 @@ func runUpdate(args []string, env []string, stdin io.Reader, stdout, stderr io.W
 	}
 	var allow []string
 	if hasAddTag(ops) {
-		missing, err := ticket.MissingTags(home, id, ops)
+		missing, err := missingTags(home, id, ops)
 		if err != nil {
 			return fail(stdout, stderr, asJSON, err)
 		}
@@ -47,6 +48,22 @@ func runUpdate(args []string, env []string, stdin io.Reader, stdout, stderr io.W
 	}
 	fmt.Fprintf(stdout, "%s\n", tkt.ID)
 	return 0
+}
+
+// missingTags reads Repo tags from the index when its ops.jsonl signature
+// matches. A cache that cannot be opened has no signature to match, so the
+// log is folded. UpdateAllowing still folds under the lock before it appends.
+func missingTags(home, id string, ops []ticket.Op) ([]string, error) {
+	store, openErr := index.Open(home)
+	var idx ticket.TagIndex
+	if openErr == nil {
+		idx = store
+	}
+	missing, err := ticket.MissingTags(home, id, ops, idx)
+	if store != nil {
+		return missing, closeIndex(store, err)
+	}
+	return missing, err
 }
 
 func hasAddTag(ops []ticket.Op) bool {
@@ -70,7 +87,9 @@ func confirmNewTags(id string, missing []string, stdin io.Reader, stderr io.Writ
 		return nil, pkerr.New(pkerr.Invalid, fmt.Sprintf("tag %q is not on repo %q", missing[0], repo))
 	}
 	for _, tag := range missing {
-		fmt.Fprintf(stderr, "Do you want to create new tag %s yes/no\n", tag)
+		if _, err := fmt.Fprintf(stderr, "Do you want to create new tag %s yes/no\n", tag); err != nil {
+			return nil, err
+		}
 		answer, err := readAnswer(stdin)
 		if err != nil {
 			return nil, err
