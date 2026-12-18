@@ -245,11 +245,11 @@ func TestNewWritesOpenTicket(t *testing.T) {
 		t.Fatalf("frontmatter keys = %v", keys)
 	}
 	if body != "\n"+builtinBody {
-		t.Fatalf("body = %q", body)
+		t.Errorf("body = %q", body)
 	}
 	values := frontmatterValues(t, data)
 	if values["id"] != id || values["repo"] != "jobforge" || values["title"] != "Retry storm" || values["status"] != "open" {
-		t.Fatalf("frontmatter = %#v", values)
+		t.Errorf("frontmatter = %#v", values)
 	}
 	if values["created_at"] != values["updated_at"] {
 		t.Fatalf("timestamps differ: created %s updated %s", values["created_at"], values["updated_at"])
