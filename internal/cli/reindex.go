@@ -86,7 +86,11 @@ func reindex(home string) (result reindexResult, err error) {
 	if err != nil {
 		return reindexResult{}, err
 	}
-	tickets, err := ticket.ReplayLog(data)
+	registered, err := ticket.RegisteredRepos(home)
+	if err != nil {
+		return reindexResult{}, err
+	}
+	tickets, tags, err := ticket.Fold(data, registered)
 	if err != nil {
 		return reindexResult{}, err
 	}
@@ -97,7 +101,7 @@ func reindex(home string) (result reindexResult, err error) {
 	if err != nil {
 		return reindexResult{}, err
 	}
-	err = store.ReplaceFromLog(home, tickets, sig)
+	err = store.ReplaceFromLog(home, tickets, tags, sig)
 	err = closeIndex(store, err)
 	if err != nil {
 		return reindexResult{}, err

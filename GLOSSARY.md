@@ -39,11 +39,11 @@ The Markdown file for one **Ticket**. It is a projection of the **Op log**. A di
 _Avoid_: source of truth
 
 **Op**:
-An immutable record that a **Ticket** was created or that some of its fields changed. This is implemented, per ADR 0002.
+An immutable record that a **Ticket** was created, that some of its fields changed, or that a **Repo** gained or lost a **Tag**, per ADR 0002 and ADR 0005.
 _Avoid_: edit, patch, commit
 
 **Op log**:
-The append-only sequence of **Ops**. It is the **Ticket** record, per ADR 0002. The **Ticket file** and `index.sqlite` are projections of it.
+The append-only sequence of **Ops**. It is the record of the **Tickets** and of each **Repo**'s **Tags**, per ADR 0002 and ADR 0005. The **Ticket file** and `index.sqlite` are projections of it.
 _Avoid_: index, journal
 
 **Actor**:
@@ -55,11 +55,11 @@ The optional urgency of a **Ticket**: low, medium, high, or critical.
 _Avoid_: severity
 
 **Tag**:
-A label set on a **Ticket**.
-_Avoid_: default tag
+A grouping name that belongs to one **Repo** and is carried by that **Repo**'s **Tickets**, per ADR 0005. It remains in the **Repo** when no **Ticket** carries it, a **Ticket** can keep it after it has left the **Repo**, and the same spelling for another **Repo** is a different **Tag**.
+_Avoid_: label, alias, default tag
 
 **Type**:
-The optional Conventional Commits classification of the change a **Ticket** describes. A **Ticket** has at most one, written in lowercase, and a **Tag** or a **Branch** name leaves it unchanged: `build` (build system or dependencies), `chore` (maintenance that does not change source or tests), `ci` (CI configuration), `docs` (documentation only), `feat` (a new feature), `fix` (a bug fix), `perf` (performance), `refactor` (neither a new feature nor a bug fix), `revert` (undoes an earlier change), `style` (formatting only), or `test` (tests only), a closed list per ADR 0005.
+The optional Conventional Commits classification of the change a **Ticket** describes. A **Ticket** has at most one, written in lowercase, and a **Tag** or a **Branch** name leaves it unchanged: `build` (build system or dependencies), `chore` (maintenance that does not change source or tests), `ci` (CI configuration), `docs` (documentation only), `feat` (a new feature), `fix` (a bug fix), `perf` (performance), `refactor` (neither a new feature nor a bug fix), `revert` (undoes an earlier change), `style` (formatting only), or `test` (tests only), a closed list per ADR 0006.
 _Avoid_: kind, category, issue type, scope, breaking change
 
 ### Status

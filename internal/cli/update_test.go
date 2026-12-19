@@ -350,6 +350,11 @@ func TestUpdateChangesPriorityTagsAndExternal(t *testing.T) {
 		Priority: "high", Tags: []string{"queue", "retries"}, Branch: "feat/retry",
 		CreatedAt: stamp, UpdatedAt: stamp, Body: "## Context\n",
 	})
+	for _, tag := range []string{"queue", "storm", "a"} {
+		if _, stderr, code := runPK(t, home, "tag", "create", "jobforge", tag); code != 0 {
+			t.Fatalf("tag create %s exit %d\n%s", tag, code, stderr)
+		}
+	}
 
 	stdout, stderr, code := runPK(t, home, "update", "jobforge-00000001-ticket", "--add-tag", "queue", "--add-tag=storm")
 	if code != 0 || stderr != "" || stdout != "jobforge-00000001-ticket\n" {
@@ -875,6 +880,9 @@ func TestUpdateClearsOptionalFieldsAndKeepsTagCase(t *testing.T) {
 	}
 	if string(mustRead(t, path)) != before {
 		t.Fatal("case-different tag and empty priority rewrote the file")
+	}
+	if _, stderr, code := runPK(t, home, "tag", "create", "jobforge", "Queue"); code != 0 {
+		t.Fatalf("tag create exit %d\n%s", code, stderr)
 	}
 
 	stdout, stderr, code = runPK(t, home, "update", "jobforge-00000001-ticket", "--add-tag", "Queue", "--remove-tag", "queue")

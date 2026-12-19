@@ -156,6 +156,11 @@ func TestListFiltersType(t *testing.T) {
 	addJobforge(t, home)
 	fixID := newOpenTicket(t, home, "Retry storm")
 	plainID := newOpenTicket(t, home, "Write the notes")
+	for _, tag := range []string{"queue", "fix"} {
+		if _, stderr, code := runPK(t, home, "tag", "create", "jobforge", tag); code != 0 {
+			t.Fatalf("tag create %s: exit %d\n%s", tag, code, stderr)
+		}
+	}
 	if _, stderr, code := runPK(t, home, "update", fixID, "--type", "fix", "--add-tag", "queue"); code != 0 {
 		t.Fatalf("set fix: exit %d\n%s", code, stderr)
 	}
