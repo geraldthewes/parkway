@@ -18,7 +18,13 @@ The installer fetches `main` from GitHub. The public module proxy can keep servi
 
 ## Build
 
-Go 1.27.5. Module `github.com/geraldthewes/parkway`.
+Go 1.27.5. Module `github.com/geraldthewes/parkway`. From a checkout, [just](https://github.com/casey/just) builds `pk` and installs it into the Go bin directory: `GOBIN` when it is set, otherwise the first entry of `GOPATH` plus `/bin`. It installs the skill at `~/.agents/skills/pk` and links `~/.claude/skills/pk` to that directory.
+
+```sh
+just install
+```
+
+To build `./pk` in the checkout without installing:
 
 ```sh
 CGO_ENABLED=0 go build -o pk ./cmd/pk
