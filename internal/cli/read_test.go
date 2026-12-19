@@ -640,6 +640,7 @@ func TestListJSONOmitsBody(t *testing.T) {
 				Title      string   `json:"title"`
 				Status     string   `json:"status"`
 				Priority   *string  `json:"priority"`
+				Type       *string  `json:"type"`
 				Tags       []string `json:"tags"`
 				Branch     *string  `json:"branch"`
 				ExternalID *string  `json:"external_id"`
@@ -657,7 +658,7 @@ func TestListJSONOmitsBody(t *testing.T) {
 	if got.ID != "jobforge-00000001-ticket" || got.Repo != "jobforge" || got.Title != "Worker retry storm when queue broker hiccups" || got.Status != "open" {
 		t.Errorf("ticket = %+v", got)
 	}
-	if got.Priority == nil || *got.Priority != "high" || strings.Join(got.Tags, ",") != "queue" || got.Branch != nil || got.ExternalID != nil || got.UpdatedAt != stamp {
+	if got.Priority == nil || *got.Priority != "high" || got.Type != nil || strings.Join(got.Tags, ",") != "queue" || got.Branch != nil || got.ExternalID != nil || got.UpdatedAt != stamp {
 		t.Errorf("ticket = %+v", got)
 	}
 	var raw struct {
@@ -673,11 +674,38 @@ func TestListJSONOmitsBody(t *testing.T) {
 			t.Errorf("list object includes %s: %s", key, stdout)
 		}
 	}
-	if string(raw.Data.Tickets[0]["branch"]) != "null" || string(raw.Data.Tickets[0]["external_id"]) != "null" {
+	if string(raw.Data.Tickets[0]["branch"]) != "null" || string(raw.Data.Tickets[0]["external_id"]) != "null" || string(raw.Data.Tickets[0]["type"]) != "null" {
 		t.Errorf("nulls = %s", stdout)
 	}
 	if string(raw.Data.Tickets[0]["tags"]) != `["queue"]` {
 		t.Fatalf("tags = %s", raw.Data.Tickets[0]["tags"])
+	}
+
+	if _, stderr, code := runPK(t, home, "update", "jobforge-00000001-ticket", "--type", "feat"); code != 0 {
+		t.Fatalf("set type: exit %d\n%s", code, stderr)
+	}
+	stdout, stderr, code = runPK(t, home, "list", "jobforge", "--json", "--status=open")
+	if code != 0 || stderr != "" {
+		t.Fatalf("typed list exit %d\n%s\n%s", code, stdout, stderr)
+	}
+	if err := json.Unmarshal([]byte(stdout), &raw); err != nil {
+		t.Fatal(err)
+	}
+	if len(raw.Data.Tickets) != 1 || string(raw.Data.Tickets[0]["type"]) != `"feat"` {
+		t.Fatalf("type = %s", stdout)
+	}
+
+	logText := string(mustRead(t, filepath.Join(home, "ops.jsonl")))
+	stdout, stderr, code = runPK(t, home, "--json", "list", "jobforge", "--type", "feature")
+	if code != 1 || stderr != "" {
+		t.Fatalf("feature exit %d\nstdout %q\nstderr %s", code, stdout, stderr)
+	}
+	failure := decodeEnv(t, stdout)
+	if failure.Error == nil || failure.Error.Code != "invalid" || !strings.Contains(failure.Error.Message, "feature") {
+		t.Fatalf("error = %+v", failure.Error)
+	}
+	if got := string(mustRead(t, filepath.Join(home, "ops.jsonl"))); got != logText {
+		t.Fatalf("invalid type wrote the log:\n%s", got)
 	}
 }
 

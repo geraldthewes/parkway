@@ -265,6 +265,8 @@ CREATE TABLE tickets (
 );
 ```
 
+When an existing `index.sqlite` lacks the `type` column, opening it adds the column with `ALTER TABLE tickets ADD COLUMN type TEXT`, and **Tickets** already in the log stay unset until an update sets one.
+
 `tags` is a JSON array. `file_mtime_nsec` and `file_size` record the projection file at the last index rebuild, or zero when that file is missing. They are not the freshness signal. `pk reindex` rebuilds this table from `ops.jsonl`.
 
 Before `pk show`, `pk list`, `pk search`, `pk update`, `pk promote`, or `pk repo list` answers, Parkway compares `ops.jsonl` size and mtime with the index. A mismatch replays the log into the index. A missing log is size 0 and mtime 0. Ordering uses `updated_at` descending, then **Ticket id** byte order ascending. `pk show` and `pk reindex` also rewrite **Ticket** files. `pk list`, `pk search`, `pk update`, and `pk promote` do not rewrite files on that refresh. `pk update` still projects the **Ticket** it changes.
