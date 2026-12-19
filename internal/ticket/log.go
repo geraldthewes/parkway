@@ -333,6 +333,16 @@ func applyField(tkt *Ticket, field, value string) error {
 			return fmt.Errorf("invalid priority %q", value)
 		}
 		tkt.Priority = value
+	case "type":
+		if value == "" {
+			tkt.Type = ""
+			break
+		}
+		canon, ok := CanonicalType(value)
+		if !ok {
+			return fmt.Errorf("invalid type %q", value)
+		}
+		tkt.Type = canon
 	case "add_tag":
 		if value == "" || strings.ContainsAny(value, "\r\n") {
 			return fmt.Errorf("invalid tag %q", value)

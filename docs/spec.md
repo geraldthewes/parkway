@@ -147,6 +147,7 @@ repo: jobforge
 title: Worker retry storm when queue broker hiccups
 status: open
 priority: high
+type: fix
 tags:
   - queue
   - retries
@@ -164,9 +165,9 @@ updated_at: 2026-12-10T17:20:00Z
 ## Tracker Promotion Draft
 ```
 
-Canonical key order: `id`, `repo`, `title`, `status`, `priority`, `tags`, `branch`, `external_id`, `external_url`, `created_at`, `updated_at`.
+Canonical key order: `id`, `repo`, `title`, `status`, `priority`, `type`, `tags`, `branch`, `external_id`, `external_url`, `created_at`, `updated_at`.
 
-Omit `priority`, `tags`, `branch`, `external_id`, and `external_url` when they are unset. `tags`, when present, is a YAML sequence in insertion order.
+Omit `priority`, `type`, `tags`, `branch`, `external_id`, and `external_url` when they are unset. `tags`, when present, is a YAML sequence in insertion order.
 
 | Field | Rule |
 | --- | --- |
@@ -174,6 +175,7 @@ Omit `priority`, `tags`, `branch`, `external_id`, and `external_url` when they a
 | `title` | Non-empty single line |
 | `status` | `open`, `in-progress`, `completed`, or `closed` |
 | `priority` | Unset, or `low`, `medium`, `high`, `critical` |
+| `type` | Unset, or one Conventional Commits noun, stored lowercase: `build`, `chore`, `ci`, `docs`, `feat`, `fix`, `perf`, `refactor`, `revert`, `style`, `test`. `Feat` is `feat`. Any other spelling is invalid and is not trimmed. A **Tag** or a **Branch** name does not set it |
 | `tags` | Case-sensitive set. No empty tag. No newlines |
 | `branch` | The work branch name, once the person or the agent has created it. No newline. Parkway does not check that the name exists in git |
 | `external_id`, `external_url` | Opaque strings. No format check |
@@ -207,7 +209,7 @@ New **Tickets** are `open`. **Review** is something a person does while the **Ti
 | `completed` | The change has merged. It stays `completed` |
 | `closed` | The work will not be done |
 
-Any status may be set from any other. Setting `external_id` does not change status. `completed` is allowed when `external_id` is unset. A status change leaves priority, tags, branch, and the external reference in place.
+Any status may be set from any other. Setting `external_id` does not change status. `completed` is allowed when `external_id` is unset. A status change leaves priority, type, tags, branch, and the external reference in place. Type can be changed at any status.
 
 `pk list` defaults to `open` and `in-progress`.
 
@@ -227,7 +229,7 @@ Every object has `v`, `op_id`, `at`, `actor`, `repo`, and `op`. `v` is `1`. `op_
 
 A create or update **Op** also has `id`, a **Ticket id** whose **Repo** is `repo`. It has no `tag`. A `tag_create` or `tag_delete` **Op** has `tag` and no `id`. `tag` is a non-empty string with no newline. The spelling is kept as written. `repo` is a registered **Repo** id. A Tag **Op** has no `title`, `body`, `status`, or `changes`. A line that includes `id` on a Tag **Op**, or omits `tag`, is a `parse` error.
 
-A create **Op** also has `title`, `body`, and `status`, and `changes` is absent or empty. `title` is a non-empty single line. `status` is one of the four stored statuses. An update **Op** has a non-empty `changes` array and does not include `title`, `body`, or `status`. Each change has `field` and `value` only. `field` is `title`, `status`, `priority`, `add_tag`, `remove_tag`, `branch`, `external_id`, `external_url`, or `append` (the `pk update` flag name, with a hyphen written as an underscore). The value follows that flag's rule.
+A create **Op** also has `title`, `body`, and `status`, and `changes` is absent or empty. `title` is a non-empty single line. `status` is one of the four stored statuses. An update **Op** has a non-empty `changes` array and does not include `title`, `body`, or `status`. Each change has `field` and `value` only. `field` is `title`, `status`, `priority`, `type`, `add_tag`, `remove_tag`, `branch`, `external_id`, `external_url`, or `append` (the `pk update` flag name, with a hyphen written as an underscore). The value follows that flag's rule. A type change is one of those update changes. The stored value is the lowercase noun, and an empty value clears it. A create **Op** does not carry `type`.
 
 ```json
 {"v": 1, "op_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV", "at": "2026-12-10T17:20:00Z", "actor": "01ARZ3NDEKTSV4RRFFQ69G5FAW", "repo": "jobforge", "id": "jobforge-k7m2qx4p-retry-storm", "op": "create", "title": "Retry storm", "body": "## Context\n", "status": "open"}
@@ -256,6 +258,7 @@ CREATE TABLE tickets (
   title TEXT NOT NULL,
   status TEXT NOT NULL,
   priority TEXT,
+  type TEXT,
   tags TEXT NOT NULL,
   branch TEXT,
   external_id TEXT,
@@ -273,6 +276,8 @@ CREATE TABLE repo_tags (
   PRIMARY KEY (repo, tag)
 );
 ```
+
+When an existing `index.sqlite` lacks the `type` column, opening it adds the column with `ALTER TABLE tickets ADD COLUMN type TEXT`, and **Tickets** already in the log stay unset until an update sets one.
 
 `tags` is a JSON array. `file_mtime_nsec` and `file_size` record the projection file at the last index rebuild, or zero when that file is missing. They are not the freshness signal. `repo_tags` is the **Repo**'s current **Tags**, one row per spelling. `pk reindex` rebuilds both tables from `ops.jsonl`. It does not add a **Tag** because a **Ticket** carries the spelling.
 
@@ -340,7 +345,7 @@ JSON `data`:
 
 ### `pk new <repo> <title>`
 
-Requires a registered **Repo**. Creates the next **Ticket** as `open`, with an empty branch, unset priority, no tags, and the template body. The title is one argument, trimmed. An empty title is `invalid`. A title that contains a newline is `invalid`.
+Requires a registered **Repo**. Creates the next **Ticket** as `open`, with an empty branch, unset priority, unset type, no tags, and the template body. The title is one argument, trimmed. An empty title is `invalid`. A title that contains a newline is `invalid`.
 
 When `git rev-parse --is-inside-work-tree` prints `true`, load every remote with `git remote get-url`. If none of those URLs share a comparison key with the **Repo**, warn and still create the **Ticket**:
 
@@ -356,20 +361,20 @@ JSON `data` is `{"ticket": <ticket>}` using the show object below.
 
 Requires one **Repo**. With no **Repo**, exit `usage` and name `pk repo list`. An unknown **Repo** is `not_found`.
 
-Default statuses are `open` and `in-progress`. Repeatable `--status` replaces that default. Repeatable `--tag` keeps **Tickets** that contain every given tag (case-sensitive). Repeatable `--priority` keeps **Tickets** whose priority is one of the given values. An unset priority matches no `--priority` filter.
+Default statuses are `open` and `in-progress`. Repeatable `--status` replaces that default. Repeatable `--tag` keeps **Tickets** that contain every given tag (case-sensitive). Repeatable `--priority` keeps **Tickets** whose priority is one of the given values. An unset priority matches no `--priority` filter. Repeatable `--type` keeps **Tickets** whose **Type** is one of the given nouns, compared case-insensitively. An unset **Type** matches no `--type` filter. `--type=` is `invalid`. With no `--type`, every **Type** is included. `--type` combines with `--status`, `--tag`, and `--priority` the way those flags already combine. A **Tag** of the same spelling does not match `--type`.
 
 Order by `updated_at` descending, then by **Ticket id** byte order ascending.
 
-Human line, tab-separated. Priority is `-` when unset:
+Human line, tab-separated: id, status, priority, type, title. Priority and type are `-` when unset:
 
 ```text
-jobforge-k7m2qx4p-worker-retry-storm-when-queue-broker-hiccups	open	high	Worker retry storm when queue broker hiccups
+jobforge-k7m2qx4p-worker-retry-storm-when-queue-broker-hiccups	open	high	fix	Worker retry storm when queue broker hiccups
 ```
 
 JSON `data`:
 
 ```json
-{"tickets": [{"id": "jobforge-k7m2qx4p-worker-retry-storm-when-queue-broker-hiccups", "repo": "jobforge", "title": "...", "status": "open", "priority": "high", "tags": ["queue"], "branch": null, "external_id": null, "updated_at": "2026-12-10T17:20:00Z"}]}
+{"tickets": [{"id": "jobforge-k7m2qx4p-worker-retry-storm-when-queue-broker-hiccups", "repo": "jobforge", "title": "...", "status": "open", "priority": "high", "type": "fix", "tags": ["queue"], "branch": null, "external_id": null, "updated_at": "2026-12-10T17:20:00Z"}]}
 ```
 
 List objects omit the body.
@@ -387,6 +392,7 @@ JSON `data.ticket`:
   "title": "Worker retry storm when queue broker hiccups",
   "status": "open",
   "priority": "high",
+  "type": "fix",
   "tags": ["queue", "retries"],
   "branch": null,
   "external_id": null,
@@ -409,6 +415,7 @@ Flags, all optional, at least one required:
 | `--title` | Replace the title. Empty or multi-line is `invalid` |
 | `--status` | One of the four statuses |
 | `--priority` | One of the four priorities. `--priority=` clears it |
+| `--type` | One of the eleven **Type** nouns. `Feat` is stored as `feat`. `--type=` clears it. Repeated flags apply left to right |
 | `--add-tag` | Append the tag on the **Ticket** if it is absent. Repeatable. A spelling the **Repo** does not have is confirmed before any append, per below |
 | `--remove-tag` | Remove every equal tag from that **Ticket**. Repeatable. A missing tag is success. This does not append `tag_delete` |
 | `--branch` | Store the name. `--branch=` clears it |
@@ -416,7 +423,7 @@ Flags, all optional, at least one required:
 | `--external-url` | Store the url. `--external-url=` clears it |
 | `--append` | Add a Markdown chunk at the end of the body |
 
-Flags apply left to right. An omitted flag leaves the field alone. A present flag whose value is empty clears `priority`, `branch`, `external_id`, or `external_url`. `--append` with an empty string is `invalid`. A tag that is empty or contains a newline is `invalid`.
+Flags apply left to right. An omitted flag leaves the field alone. A present flag whose value is empty clears `priority`, `type`, `branch`, `external_id`, or `external_url`. `--append` with an empty string is `invalid`. A tag that is empty or contains a newline is `invalid`.
 
 `--append` joins with a blank line when the body is non-empty: trim trailing whitespace on the existing body, write `\n\n`, then the chunk. The chunk is stored as given. The body text is kept when the flag is omitted. The file is re-projected from the log.
 
@@ -454,7 +461,7 @@ JSON `data`: `{"tag": "queues"}`.
 
 The query is required. It is split on Unicode whitespace. An empty query, or a query of only whitespace, is `invalid`.
 
-Each token must occur as a case-insensitive substring in the title, the body, a tag, or the Ticket id. Every token must match. Priority, branch, and the external reference are not search fields.
+Each token must occur as a case-insensitive substring in the title, the body, a tag, or the Ticket id. Every token must match. Priority, type, branch, and the external reference are not search fields. Repeatable `--type` filters **Type** the same way as `pk list`, and `--type=` is `invalid`. The query text is still required.
 
 Default scope is every **Repo** and every status. `--repo` limits to one registered **Repo**. Repeatable `--status` limits status the same way as `pk list`.
 
@@ -464,12 +471,12 @@ Order and output match `pk list`. JSON `data` is `{"tickets": [...]}` with the l
 
 Reads the **Ticket** from the log and the **Repo** URL. Writes nothing. Opens no connection. A hand-edited file is left unchanged and is not the payload.
 
-The payload fields are `id`, `repo`, `git_url`, `title`, `status`, `priority`, `tags`, `branch`, `external_id`, `external_url`, and `body`. Unset values are null in JSON. `tags` is an array. `git_url` is the current registry spelling.
+The payload fields are `id`, `repo`, `git_url`, `title`, `status`, `priority`, `type`, `tags`, `branch`, `external_id`, `external_url`, and `body`. Unset values are null in JSON. `tags` is an array. `git_url` is the current registry spelling.
 
 JSON `data`:
 
 ```json
-{"payload": {"id": "jobforge-k7m2qx4p-worker-retry-storm-when-queue-broker-hiccups", "repo": "jobforge", "git_url": "git@github.com:org/jobforge.git", "title": "...", "status": "in-progress", "priority": null, "tags": [], "branch": "feat/retry-storm", "external_id": null, "external_url": null, "body": "..."}}
+{"payload": {"id": "jobforge-k7m2qx4p-worker-retry-storm-when-queue-broker-hiccups", "repo": "jobforge", "git_url": "git@github.com:org/jobforge.git", "title": "...", "status": "in-progress", "priority": null, "type": null, "tags": [], "branch": "feat/retry-storm", "external_id": null, "external_url": null, "body": "..."}}
 ```
 
 When `external_id` is already set, it is in the payload so the caller updates that **External ticket** instead of creating another. The caller then runs `pk update --external-id --external-url`. That update still does not change status.
@@ -501,14 +508,14 @@ Each row is a test.
 | 3 | `pk repo add jobforge --git-url git@github.com:gerald/jobforge.git` fails and leaves the original URL in place |
 | 4 | Re-adding `jobforge` with a new spelling of the same remote updates `git_url` only |
 | 5 | Id `JF` and id `jf` can both exist when their remotes differ. Id `-x` and id `x-` are rejected |
-| 6 | `pk new jobforge "Retry storm"` writes `issues/jobforge/jobforge-<suffix>-retry-storm.md`, status `open`, template body, no branch, no priority, no tags, and UTC timestamps ending in `Z` |
+| 6 | `pk new jobforge "Retry storm"` writes `issues/jobforge/jobforge-<suffix>-retry-storm.md`, status `open`, template body, no branch, no priority, no type, no tags, and UTC timestamps ending in `Z` |
 | 7 | A second `pk new` writes a different id. After deleting that file by hand, the next `pk new` does not reuse it |
 | 8 | Two concurrent `pk new` processes receive different ids. `repos.toml` is unchanged |
 | 9 | `pk new` inside a checkout whose remotes do not match warns on stderr and still creates the file. Outside a checkout it does not warn |
 | 10 | `pk new` does not write a worktree path, a branch, or a git URL into the **Ticket** |
 | 11 | `pk list` with no **Repo** exits `2` and mentions `pk repo list`. `pk list missing` exits `1` |
 | 12 | `pk list jobforge` shows `open` and `in-progress` only, `updated_at` descending, then id ascending. `--status completed` shows completed **Tickets** |
-| 13 | `--tag a --tag b` requires both tags. `--priority high` skips **Tickets** with no priority |
+| 13 | `--tag a --tag b` requires both tags. `--priority high` skips **Tickets** with no priority. `--type fix` keeps **Tickets** whose **Type** is `fix` and skips a **Tag** spelled `fix` |
 | 14 | `pk repo list` reports id, URL, and open / in-progress counts |
 | 15 | `pk update --status in-progress --branch feat/retry` sets those fields and leaves tags alone. `--branch=` removes the branch. Moving back to `open` keeps the branch |
 | 16 | `--append` adds the chunk under a blank line and preserves earlier body text |
@@ -525,3 +532,4 @@ Each row is a test.
 | 27 | `pk tag delete` of a **Tag** an **Open** or **In progress** **Ticket** carries is `conflict` and appends nothing. After that **Ticket** is **Completed**, delete prints the name, appends `tag_delete`, and `pk tag list` omits it. `pk list --status completed --tag` still finds the **Ticket**. Moving it back to **Open** leaves the spelling, and a second delete is `not_found` |
 | 28 | `pk update --add-tag` of a new **Tag** without a terminal is `invalid` and does not change the **Ticket**. On a terminal, `no` appends nothing. `yes` appends `tag_create` and, when the **Ticket** changed, one update. `--json` on a terminal does not ask. Two new spellings ask twice, then append two `tag_create` **Ops** and one update. `--remove-tag` does not append `tag_delete` |
 | 29 | `pk reindex` rebuilds **Tags** from Tag **Ops**. A **Ticket** spelling with no Tag **Op** is not a **Tag**. A Tag **Op** for an unregistered **Repo**, or a Tag **Op** that includes `id`, is `parse` and does not replace the index |
+| 30 | `pk update --type Feat` appends an update **Op** with field `type` and value `feat`. `--type=` clears it and appends that clear. Repeating the stored noun appends nothing. `feature`, and `--type=` on `pk list` or `pk search`, are `invalid` and write nothing. A search token does not match **Type**. The human list column after priority is the noun, or `-` when unset. Show JSON, list JSON, and `pk promote` include `type`, null when unset |

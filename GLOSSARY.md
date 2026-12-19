@@ -58,6 +58,10 @@ _Avoid_: severity
 A grouping name that belongs to one **Repo** and is carried by that **Repo**'s **Tickets**, per ADR 0005. It remains in the **Repo** when no **Ticket** carries it, a **Ticket** can keep it after it has left the **Repo**, and the same spelling for another **Repo** is a different **Tag**.
 _Avoid_: label, alias, default tag
 
+**Type**:
+The optional Conventional Commits classification of the change a **Ticket** describes. A **Ticket** has at most one, written in lowercase, and a **Tag** or a **Branch** name leaves it unchanged: `build` (build system or dependencies), `chore` (maintenance that does not change source or tests), `ci` (CI configuration), `docs` (documentation only), `feat` (a new feature), `fix` (a bug fix), `perf` (performance), `refactor` (neither a new feature nor a bug fix), `revert` (undoes an earlier change), `style` (formatting only), or `test` (tests only), a closed list per ADR 0006.
+_Avoid_: kind, category, issue type, scope, breaking change
+
 ### Status
 
 **Open**:

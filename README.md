@@ -44,3 +44,5 @@ CGO_ENABLED=0 go build -o pk ./cmd/pk
 - `reindex`
 
 `pk new --json` and `pk show --json` put the show object on `data.ticket`. `pk update --json` puts that same show object on `data`. The envelopes are in [docs/spec.md](docs/spec.md).
+
+A **Ticket** may carry a **Type**, one lowercase Conventional Commits noun from the closed list in [GLOSSARY.md](GLOSSARY.md). `pk new` leaves it unset. `pk update --type` records the change in `ops.jsonl`. `pk list` and `pk search` take `--type`.

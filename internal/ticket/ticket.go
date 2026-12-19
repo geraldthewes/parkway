@@ -28,6 +28,7 @@ type Ticket struct {
 	Title       string
 	Status      string
 	Priority    string
+	Type        string
 	Tags        []string
 	Branch      string
 	ExternalID  string
@@ -47,6 +48,7 @@ type frontmatter struct {
 	Title       string   `yaml:"title"`
 	Status      string   `yaml:"status"`
 	Priority    string   `yaml:"priority,omitempty"`
+	Type        string   `yaml:"type,omitempty"`
 	Tags        []string `yaml:"tags,omitempty"`
 	Branch      string   `yaml:"branch,omitempty"`
 	ExternalID  string   `yaml:"external_id,omitempty"`
@@ -247,7 +249,7 @@ func render(tkt Ticket, body []byte) ([]byte, error) {
 }
 
 // marshalFront writes frontmatter in canonical key order.
-// Unset priority, tags, branch, external_id, and external_url are omitted.
+// Unset priority, type, tags, branch, external_id, and external_url are omitted.
 func marshalFront(tkt Ticket) ([]byte, error) {
 	var buf bytes.Buffer
 	enc := yaml.NewEncoder(&buf)
@@ -258,6 +260,7 @@ func marshalFront(tkt Ticket) ([]byte, error) {
 		Title:       tkt.Title,
 		Status:      tkt.Status,
 		Priority:    tkt.Priority,
+		Type:        tkt.Type,
 		Tags:        tkt.Tags,
 		Branch:      tkt.Branch,
 		ExternalID:  tkt.ExternalID,

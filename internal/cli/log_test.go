@@ -56,7 +56,7 @@ func TestListIgnoresTrailingPartialLogLine(t *testing.T) {
 		t.Fatal(err)
 	}
 	stdout, stderr, code := runPK(t, home, "list", "jobforge")
-	if code != 0 || stderr != "" || stdout != "jobforge-00000001-ticket\topen\t-\tKept\n" {
+	if code != 0 || stderr != "" || stdout != "jobforge-00000001-ticket\topen\t-\t-\tKept\n" {
 		t.Fatalf("stdout = %q exit %d\n%s", stdout, code, stderr)
 	}
 }
@@ -87,7 +87,7 @@ func TestBrokenLogDoesNotReplaceTheIndex(t *testing.T) {
 	}
 	env := decodeEnv(t, stdout)
 	if env.Error == nil || env.Error.Code != "parse" || !strings.Contains(env.Error.Message, "ops.jsonl") {
-		t.Fatalf("error = %+v", env.Error)
+		t.Errorf("error = %+v", env.Error)
 	}
 	if got := indexTitles(t, home); got["jobforge-00000001-ticket"] != "Kept" {
 		t.Fatalf("index = %+v", got)
@@ -109,7 +109,7 @@ func TestListRebuildsAStaleIndexFromTheLog(t *testing.T) {
 		CreatedAt: stamp, UpdatedAt: stamp, Body: "b\n",
 	})
 	stdout, stderr, code := runPK(t, home, "list", "jobforge")
-	const want = "jobforge-00000001-ticket\topen\t-\tFirst\njobforge-00000002-ticket\topen\t-\tSecond\n"
+	const want = "jobforge-00000001-ticket\topen\t-\t-\tFirst\njobforge-00000002-ticket\topen\t-\t-\tSecond\n"
 	if code != 0 || stderr != "" || stdout != want {
 		t.Fatalf("stdout = %q exit %d\n%s", stdout, code, stderr)
 	}

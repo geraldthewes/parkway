@@ -9,6 +9,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/geraldthewes/parkway/internal/cli"
@@ -60,7 +61,7 @@ func TestReindexReportsTicketAndRepoCounts(t *testing.T) {
 	}
 
 	listed, stderr, code := runPK(t, home, "list", "jobforge")
-	if code != 0 || stderr != "" || listed != "jobforge-00000001-ticket\topen\t-\tRetry storm\n" {
+	if code != 0 || stderr != "" || listed != "jobforge-00000001-ticket\topen\t-\t-\tRetry storm\n" {
 		t.Fatalf("list = %q exit %d\n%s", listed, code, stderr)
 	}
 	shown, stderr, code := runPK(t, home, "show", "jobforge-00000001-ticket")
@@ -357,7 +358,7 @@ func TestReindexRebuildsTicketWhenSizeAndMtimeMatch(t *testing.T) {
 		CreatedAt: stamp, UpdatedAt: stamp, Mtime: when, Body: "body\n",
 	})
 	stdout, stderr, code := runPK(t, home, "list", "jobforge")
-	if code != 0 || stderr != "" || stdout != "jobforge-00000001-ticket\topen\t-\tAlpha\n" {
+	if code != 0 || stderr != "" || stdout != "jobforge-00000001-ticket\topen\t-\t-\tAlpha\n" {
 		t.Fatalf("list = %q exit %d\n%s", stdout, code, stderr)
 	}
 	text := string(mustRead(t, path))
@@ -372,7 +373,7 @@ func TestReindexRebuildsTicketWhenSizeAndMtimeMatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	stdout, stderr, code = runPK(t, home, "list", "jobforge")
-	if code != 0 || stderr != "" || stdout != "jobforge-00000001-ticket\topen\t-\tAlpha\n" {
+	if code != 0 || stderr != "" || stdout != "jobforge-00000001-ticket\topen\t-\t-\tAlpha\n" {
 		t.Fatalf("refresh saw the edit: %q exit %d\n%s", stdout, code, stderr)
 	}
 
@@ -381,7 +382,7 @@ func TestReindexRebuildsTicketWhenSizeAndMtimeMatch(t *testing.T) {
 		t.Fatalf("reindex stdout = %q exit %d\n%s", stdout, code, stderr)
 	}
 	stdout, stderr, code = runPK(t, home, "list", "jobforge")
-	if code != 0 || stderr != "" || stdout != "jobforge-00000001-ticket\topen\t-\tAlpha\n" {
+	if code != 0 || stderr != "" || stdout != "jobforge-00000001-ticket\topen\t-\t-\tAlpha\n" {
 		t.Fatalf("list after reindex = %q exit %d\n%s", stdout, code, stderr)
 	}
 	if strings.Contains(string(mustRead(t, path)), "title: Bravo\n") {
@@ -406,7 +407,7 @@ func TestReindexDropsTicketWhoseFileIsGone(t *testing.T) {
 		CreatedAt: stamp, UpdatedAt: stamp, Mtime: when, Body: "body\n",
 	})
 	stdout, stderr, code := runPK(t, home, "list", "jobforge")
-	const both = "jobforge-00000001-ticket\topen\t-\tKept\njobforge-00000002-ticket\topen\t-\tGone\n"
+	const both = "jobforge-00000001-ticket\topen\t-\t-\tKept\njobforge-00000002-ticket\topen\t-\t-\tGone\n"
 	if code != 0 || stderr != "" || stdout != both {
 		t.Fatalf("list = %q exit %d\n%s", stdout, code, stderr)
 	}
@@ -579,52 +580,55 @@ func TestReindexHoldsLockForTheMutation(t *testing.T) {
 	}
 	t.Cleanup(release)
 
-	probed := make(chan struct{})
-	registry.SetLockProbe(func() { close(probed) })
-	t.Cleanup(func() { registry.SetLockProbe(nil) })
+	// The flock is a real system call. The wait, poll, and deadline use the bubble clock.
+	synctest.Test(t, func(t *testing.T) {
+		probed := make(chan struct{})
+		registry.SetLockProbe(func() { close(probed) })
+		t.Cleanup(func() { registry.SetLockProbe(nil) })
 
-	done := make(chan struct{})
-	var stdout, stderr string
-	var code int
-	go func() {
-		var out, errb bytes.Buffer
-		code = cli.Run([]string{"reindex"}, []string{"PARKWAY_HOME=" + home}, &out, &errb)
-		stdout = out.String()
-		stderr = errb.String()
-		close(done)
-	}()
+		done := make(chan struct{})
+		var stdout, stderr string
+		var code int
+		go func() {
+			var out, errb bytes.Buffer
+			code = cli.Run([]string{"reindex"}, []string{"PARKWAY_HOME=" + home}, &out, &errb)
+			stdout = out.String()
+			stderr = errb.String()
+			close(done)
+		}()
 
-	indexPath := filepath.Join(home, "index.sqlite")
-	deadline := time.NewTimer(30 * time.Second)
-	defer deadline.Stop()
-	ticker := time.NewTicker(10 * time.Millisecond)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-probed:
-			if _, err := os.Stat(indexPath); !os.IsNotExist(err) {
-				t.Fatalf("index.sqlite written while lock held: %v", err)
-			}
-			release()
+		indexPath := filepath.Join(home, "index.sqlite")
+		deadline := time.NewTimer(30 * time.Second)
+		defer deadline.Stop()
+		ticker := time.NewTicker(10 * time.Millisecond)
+		defer ticker.Stop()
+		for {
 			select {
+			case <-probed:
+				if _, err := os.Stat(indexPath); !os.IsNotExist(err) {
+					t.Fatalf("index.sqlite written while lock held: %v", err)
+				}
+				release()
+				select {
+				case <-done:
+				case <-time.After(30 * time.Second):
+					t.Fatal("reindex did not finish after the lock was released")
+				}
+				if code != 0 || stderr != "" || stdout != "tickets: 1\nrepos: 1\n" {
+					t.Fatalf("stdout = %q exit %d\nstderr %q", stdout, code, stderr)
+				}
+				return
 			case <-done:
-			case <-time.After(30 * time.Second):
-				t.Fatal("reindex did not finish after the lock was released")
+				t.Fatalf("reindex finished while lock held: exit %d\n%s\n%s", code, stdout, stderr)
+			case <-ticker.C:
+				if _, err := os.Stat(indexPath); !os.IsNotExist(err) {
+					t.Fatalf("index.sqlite written while lock held: %v", err)
+				}
+			case <-deadline.C:
+				t.Fatal("reindex did not acquire the lock")
 			}
-			if code != 0 || stderr != "" || stdout != "tickets: 1\nrepos: 1\n" {
-				t.Fatalf("stdout = %q exit %d\nstderr %q", stdout, code, stderr)
-			}
-			return
-		case <-done:
-			t.Fatalf("reindex finished while lock held: exit %d\n%s\n%s", code, stdout, stderr)
-		case <-ticker.C:
-			if _, err := os.Stat(indexPath); !os.IsNotExist(err) {
-				t.Fatalf("index.sqlite written while lock held: %v", err)
-			}
-		case <-deadline.C:
-			t.Fatal("reindex did not acquire the lock")
 		}
-	}
+	})
 }
 
 // homeWithUnprojectableTicket registers a Repo and appends a create op whose

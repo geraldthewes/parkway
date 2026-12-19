@@ -14,7 +14,7 @@ import (
 )
 
 func runSearch(args []string, env []string, stdout, stderr io.Writer, asJSON bool) int {
-	query, repoID, sawRepo, statuses, err := parseSearch(args)
+	query, repoID, sawRepo, statuses, types, err := parseSearch(args)
 	if err != nil {
 		msg := fmt.Sprintf("%s\n\n%s", err.Error(), usageText())
 		return fail(stdout, stderr, asJSON, pkerr.New(pkerr.Usage, msg))
@@ -31,6 +31,9 @@ func runSearch(args []string, env []string, stdout, stderr io.Writer, asJSON boo
 				return fail(stdout, stderr, asJSON, pkerr.New(pkerr.Invalid, fmt.Sprintf("invalid status %q", status)))
 			}
 		}
+	}
+	if err := canonicalTypes(types); err != nil {
+		return fail(stdout, stderr, asJSON, err)
 	}
 	home, err := homeFrom(env)
 	if err != nil {
@@ -64,7 +67,7 @@ func runSearch(args []string, env []string, stdout, stderr io.Writer, asJSON boo
 		}
 	}
 	if err == nil {
-		listed, err = store.Search(ids, statuses, tokens)
+		listed, err = store.Search(ids, statuses, tokens, types)
 	}
 	err = closeIndex(store, err)
 	if err != nil {
@@ -81,20 +84,23 @@ func writeSearchResult(stdout, stderr io.Writer, asJSON bool, listed []index.Lis
 	return 0
 }
 
-func parseSearch(args []string) (query, repo string, sawRepo bool, statuses []string, err error) {
+func parseSearch(args []string) (query, repo string, sawRepo bool, statuses, types []string, err error) {
 	sawQuery := false
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		switch {
-		case a == "--repo" || a == "--status":
+		case a == "--repo" || a == "--status" || a == "--type":
 			if i+1 >= len(args) {
-				return "", "", false, nil, fmt.Errorf("pk search: %s requires a value", a)
+				return "", "", false, nil, nil, fmt.Errorf("pk search: %s requires a value", a)
 			}
 			i++
-			if a == "--repo" {
+			switch a {
+			case "--repo":
 				repo = args[i]
 				sawRepo = true
-			} else {
+			case "--type":
+				types = append(types, args[i])
+			default:
 				statuses = append(statuses, args[i])
 			}
 		case strings.HasPrefix(a, "--repo="):
@@ -102,18 +108,20 @@ func parseSearch(args []string) (query, repo string, sawRepo bool, statuses []st
 			sawRepo = true
 		case strings.HasPrefix(a, "--status="):
 			statuses = append(statuses, strings.TrimPrefix(a, "--status="))
+		case strings.HasPrefix(a, "--type="):
+			types = append(types, strings.TrimPrefix(a, "--type="))
 		case strings.HasPrefix(a, "--"):
-			return "", "", false, nil, fmt.Errorf("pk search: unknown flag %s", a)
+			return "", "", false, nil, nil, fmt.Errorf("pk search: unknown flag %s", a)
 		default:
 			if sawQuery {
-				return "", "", false, nil, errors.New("pk search: unexpected argument")
+				return "", "", false, nil, nil, errors.New("pk search: unexpected argument")
 			}
 			query = a
 			sawQuery = true
 		}
 	}
 	if !sawQuery {
-		return "", "", false, nil, errors.New("pk search: query is required")
+		return "", "", false, nil, nil, errors.New("pk search: query is required")
 	}
-	return query, repo, sawRepo, statuses, nil
+	return query, repo, sawRepo, statuses, types, nil
 }

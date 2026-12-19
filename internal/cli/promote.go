@@ -71,6 +71,7 @@ type promotePayload struct {
 	Title       string   `json:"title"`
 	Status      string   `json:"status"`
 	Priority    *string  `json:"priority"`
+	Type        *string  `json:"type"`
 	Tags        []string `json:"tags"`
 	Branch      *string  `json:"branch"`
 	ExternalID  *string  `json:"external_id"`
@@ -90,6 +91,7 @@ func promotePayloadFrom(tkt ticket.Ticket, gitURL string) promotePayload {
 		Title:       tkt.Title,
 		Status:      tkt.Status,
 		Priority:    optional(tkt.Priority),
+		Type:        optional(tkt.Type),
 		Tags:        tags,
 		Branch:      optional(tkt.Branch),
 		ExternalID:  optional(tkt.ExternalID),
@@ -122,13 +124,14 @@ func writePromoteText(w io.Writer, tkt ticket.Ticket, gitURL string) error {
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(w, "id: %s\nrepo: %s\ngit_url: %s\ntitle: %s\nstatus: %s\npriority: %s\ntags: %s\nbranch: %s\nexternal_id: %s\nexternal_url: %s\n\n%s",
+	_, err = fmt.Fprintf(w, "id: %s\nrepo: %s\ngit_url: %s\ntitle: %s\nstatus: %s\npriority: %s\ntype: %s\ntags: %s\nbranch: %s\nexternal_id: %s\nexternal_url: %s\n\n%s",
 		tkt.ID,
 		tkt.Repo,
 		gitURL,
 		tkt.Title,
 		tkt.Status,
 		promoteValue(tkt.Priority),
+		promoteValue(tkt.Type),
 		tags,
 		promoteValue(tkt.Branch),
 		promoteValue(tkt.ExternalID),

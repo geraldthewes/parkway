@@ -241,7 +241,8 @@ func missingTagSpellings(repoTags []string, ops []Op) []string {
 }
 
 func validateOps(ops []Op) error {
-	for _, op := range ops {
+	for i := range ops {
+		op := &ops[i]
 		switch op.Kind {
 		case "title":
 			if strings.ContainsAny(op.Value, "\r\n") {
@@ -258,6 +259,15 @@ func validateOps(ops []Op) error {
 			if op.Value != "" && !ValidPriority(op.Value) {
 				return pkerr.New(pkerr.Invalid, fmt.Sprintf("invalid priority %q", op.Value))
 			}
+		case "type":
+			if op.Value == "" {
+				break
+			}
+			canon, ok := CanonicalType(op.Value)
+			if !ok {
+				return pkerr.New(pkerr.Invalid, fmt.Sprintf("invalid type %q", op.Value))
+			}
+			op.Value = canon
 		case "add-tag", "remove-tag":
 			if op.Value == "" || strings.ContainsAny(op.Value, "\r\n") {
 				return pkerr.New(pkerr.Invalid, fmt.Sprintf("invalid tag %q", op.Value))
@@ -313,6 +323,7 @@ func unchanged(before, after Ticket) bool {
 	return before.Title == after.Title &&
 		before.Status == after.Status &&
 		before.Priority == after.Priority &&
+		before.Type == after.Type &&
 		before.Branch == after.Branch &&
 		before.ExternalID == after.ExternalID &&
 		before.ExternalURL == after.ExternalURL &&

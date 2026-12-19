@@ -571,7 +571,7 @@ func TestUpdateJSONIsTheShowObject(t *testing.T) {
 	if _, ok := dataFields["id"]; !ok {
 		t.Fatalf("update data is missing id: %s", top["data"])
 	}
-	order := []string{`"id"`, `"repo"`, `"title"`, `"status"`, `"priority"`, `"tags"`, `"branch"`, `"external_id"`, `"external_url"`, `"created_at"`, `"updated_at"`, `"body"`, `"path"`}
+	order := []string{`"id"`, `"repo"`, `"title"`, `"status"`, `"priority"`, `"type"`, `"tags"`, `"branch"`, `"external_id"`, `"external_url"`, `"created_at"`, `"updated_at"`, `"body"`, `"path"`}
 	blob := string(top["data"])
 	prev := -1
 	for _, key := range order {
