@@ -56,7 +56,7 @@ func TestListIgnoresTrailingPartialLogLine(t *testing.T) {
 		t.Fatal(err)
 	}
 	stdout, stderr, code := runPK(t, home, "list", "jobforge")
-	if code != 0 || stderr != "" || stdout != "jobforge-00000001-ticket\topen\t-\t-\tKept\n" {
+	if code != 0 || stderr != "" || stdout != "jobforge-00000001-ticket  open  -  -  Kept\n" {
 		t.Fatalf("stdout = %q exit %d\n%s", stdout, code, stderr)
 	}
 }
@@ -109,7 +109,7 @@ func TestListRebuildsAStaleIndexFromTheLog(t *testing.T) {
 		CreatedAt: stamp, UpdatedAt: stamp, Body: "b\n",
 	})
 	stdout, stderr, code := runPK(t, home, "list", "jobforge")
-	const want = "jobforge-00000001-ticket\topen\t-\t-\tFirst\njobforge-00000002-ticket\topen\t-\t-\tSecond\n"
+	const want = "jobforge-00000001-ticket  open  -  -  First\njobforge-00000002-ticket  open  -  -  Second\n"
 	if code != 0 || stderr != "" || stdout != want {
 		t.Fatalf("stdout = %q exit %d\n%s", stdout, code, stderr)
 	}

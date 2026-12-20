@@ -18,20 +18,20 @@
         "GLOSSARY.md",
         "docs/prd.md"
       ],
-      "sha256": "a1ff0044dad047c6c6175248e77cf00432b710b0d949c15fa912fbbeb5d70721",
+      "sha256": "73765206b0ffbe3c1f959a87935b508ddb2c008598348734f7e94e6e18622bcd",
       "rules": {
-        "pk.acceptance": "be939da57525a1419a1a48a6ed2df1f7057dbd4d03cc330c2e874bc2928e7566",
+        "pk.acceptance": "fadfb1a2859646289e383b2a232f02e94eb0b7850c7348876e94477dc9cc2512",
         "pk.benchmark-ci": "eae56bda087c6a1667d8c8bebf2631bb9ea2532e6a502b4561a7d4dd2ebb6162",
         "pk.benchmark": "5d0a5ab0dc856671ff477ede85b2679b9fce6cdafbf5508c3b89c80c58363905",
         "pk.cli-contract": "7fe0e17bef5230085e26dd49a7cfba1ca6d0764658b86a3b79e9119f86885cd0",
         "pk.home-layout": "6cfafa097c6e410b920935c1b18027d32128586c221702d79a0f7b292e284c41",
-        "pk.index": "b08c770eca4936348db1ec1ca851fd5e97aeb5d9e290e2d2ce49d1b0a73f4972",
+        "pk.index": "49c583b78c250ba95c5a65848e22add75bb83e5434ecee87fc0974dab0a26901",
         "pk.latency": "8a53226cf881196a94fd4efb1f4fed2673bae62ce29f610573a7165c53b84131",
-        "pk.list": "3d63797264a48eb9df9d40a1f78f046e991c7acea1d7590a3652b8663f5ecc93",
-        "pk.new": "d54eae0bc61b1f099508718bbbe388c850844edfba8860610efe6a85bf811ff3",
+        "pk.list": "b19e450ab4de82381243f3b3ac68f4fc9a831d26b7385fff5e166355bb083480",
+        "pk.new": "03970518c08ba4ac21efc16ef8b618316e069a2f7d5a7c4a919b06c0dbb81027",
         "pk.no-network": "a3a9f804825e26f8b2baad78945b54631b4538d21bc988fa7386a7ee9d6e52b1",
         "pk.out-of-v1": "8ddc8e0b4c51327d5a873a3b4a61002bc8352ca0cad186e2e2334705bd023c8c",
-        "pk.promote": "0155f743b3cd3df878e29bba443e0b1f4aae4884c243024928aa6ccbb0e446a7",
+        "pk.promote": "fdb07aa340c42de01dd41c06c034a3d75d1e5b534551fd09a196f7cd2cc3eb48",
         "pk.readme": "52a0bdb39508ae438ea0e8b775789de7f5255e65e4791b6bd5b6fe296cbd5aa7",
         "pk.reindex": "935fcfd97f69f00602fbeab917fd4c3f7712c9a4594f04f860719ff0e7af5e36",
         "pk.repo-add-command": "aa9c7c9624fc841d1845b060b0b8c2a20ea1c6529d5d9a055509707e70b3b81d",
@@ -40,17 +40,17 @@
         "pk.repo-list": "896a0d1e41b7253744efdf418bcd3f7a401a9ab9cd216fc17d2618a63ef13f73",
         "pk.repo-registry": "15c2daf9c2665029b74cbf795706a7685fbdddfe57c373bbb54a0efa290203f3",
         "pk.runtime-build": "6ac364cfa077489b3d65eb3f05e66fb2bceac68041a7cba7887d947cfa7c88b6",
-        "pk.search": "b992e6da892ca8c87d4f7a4478b896c23710d831f1f9ea2b4ae05111ab5810e5",
-        "pk.show": "9023ab3dc928aeb0c9eddd589601a239acc727829628dd4c98e35f661bf47853",
+        "pk.search": "21b04d13c3cd507eb34ff25f231bc6f66ae9e39f10811b95b713c974863558f2",
+        "pk.show": "28fcfe8c1fbbdbeade1167549eafe550d555536de371814f60b380da84319c3d",
         "pk.spec-authority": "2ebfe30b8c1f8b4816f119252b8a7f2e36936bd23b4a254e3527990382a9f328",
-        "pk.status": "c6d3a910be5810c3c6de54ab7d49fc8f9411b41cce91aba029ca338cda61a195",
+        "pk.status": "31f220e1b39b6cb6aafd53cfde5c428a5dfe0c24b6975c45f9ceb547bc528e6b",
         "pk.tests-cover-spec": "b1fb9f3e752e376aca11a60f06f2865c10f3cbdc50e8345970e1ad2071aa2b40",
         "pk.tests-pass": "d85fa42d98f8565dc6c80412d73631a2d8e348ade0b3afb9c05b99b9c14be31e",
         "pk.ticket-body": "44409d881395fdb2040ab018f027d2868962c0ba4fe24e6a86e4895131b6fcdd",
-        "pk.ticket-frontmatter": "d4c504bb64e0d180ab8bf4d85f94003026d86b933500a7892d70e1c9ce4a88cd",
+        "pk.ticket-frontmatter": "786d691652336befbd6a63f8e64db62667fba783dbd1729a371af1229b69cd0c",
         "pk.ticket-id": "720372982f923cabd1bdc37e4a05f4cceff0ac3e475ae78a38704f476047f23e",
         "pk.ticket-parse": "abd21705290229efcd5fb3c6bc4b2efcbc21ef5e17ec899721a6ecd7c6d779f0",
-        "pk.update": "80674771d15ec371975b91d47ae9a7a5daba1950ea9a3a8bdf250ad6f7872814",
+        "pk.update": "d62c9b5aa6808f6dd5625c0a39f941da4bcc873654714d959ec4033e1913c4af",
         "pk.url-key": "79be341145e034605d62e3cd1e03c09284819570b9b26b52d4bd7d7d31a52860",
         "pk.v1-shape": "467d38794d282c0d9aade1990d5abe852152a73ef900a787b0adefdde12b7b93",
         "pk.vet-passes": "d8909a9a2f7ed4c8bc58b28668c025c3bece00e65d001bf6e5188ec4a1e11630",
@@ -67,9 +67,9 @@
         "GLOSSARY.md"
       ],
       "references": [],
-      "sha256": "0fe403511257e632ebfc89e7eb39ef40071892e4cc3bd706580eef53dcfff9f5",
+      "sha256": "df42268cf730719b3a047e0b2cb57501aa78a00365b29984e57039a9cc826ce7",
       "rules": {
-        "pk.glossary": "a35e3c66ed23666d4b0aeaa29e0177fd0113ef0d2100252be078ee247551c6f5"
+        "pk.glossary": "459c06cb5a839dc83e0bfddc51059239caa7645e0d7b0a1ee9140f2d6aefd9ee"
       }
     },
     {
@@ -79,7 +79,7 @@
         "internal/**"
       ],
       "references": [],
-      "sha256": "b1b2dc9b400daa698752a1aa7868518a1872049a3fd90f5d2d85271d29d179c9",
+      "sha256": "6dfec72b6f2c149a717fc7cfb94130992a90e0280664036f3382e30022e0ee79",
       "rules": {
         "pk.no-daemon": "4cca3f6de215b87997e0129542ed03102f38c7f35d44dcabd9ab1864b3ff9e62"
       }

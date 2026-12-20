@@ -27,8 +27,8 @@ func Slug(title string) string {
 		}
 	}
 	s := strings.Trim(b.String(), "-")
-	if len(s) > 48 {
-		s = s[:48]
+	if len(s) > 32 {
+		s = s[:32]
 		if i := strings.LastIndexByte(s, '-'); i > 0 {
 			s = s[:i]
 		}

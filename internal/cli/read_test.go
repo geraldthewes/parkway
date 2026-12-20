@@ -449,6 +449,50 @@ func TestShowOverwritesABrokenProjection(t *testing.T) {
 	}
 }
 
+func TestShowKeeps48CharacterPriorSlug(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "parkway")
+	addJobforge(t, home)
+	id := "jobforge-00000001-" + strings.Repeat("b", 48)
+	writeTicket(t, home, ticketDoc{
+		ID: id, Repo: "jobforge", Title: "Long",
+		Status: "open", CreatedAt: stamp, UpdatedAt: stamp, Body: "x\n",
+	})
+	stdout, stderr, code := runPK(t, home, "show", id)
+	if code != 0 || stderr != "" {
+		t.Fatalf("exit %d\n%s", code, stderr)
+	}
+	if !strings.Contains(stdout, "id: "+id+"\n") {
+		t.Fatalf("show = %q", stdout)
+	}
+}
+
+func TestListAlignsColumnsWhenIDsAndStatusesDiffer(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "parkway")
+	addJobforge(t, home)
+	longSlug := strings.Repeat("b", 48)
+	writeTicket(t, home, ticketDoc{
+		ID: "jobforge-00000002-" + longSlug, Repo: "jobforge", Title: "Long",
+		Status: "open", CreatedAt: stamp, UpdatedAt: "2026-12-10T18:00:00Z", Body: "x\n",
+	})
+	writeTicket(t, home, ticketDoc{
+		ID: "jobforge-00000001-a", Repo: "jobforge", Title: "C++",
+		Status: "in-progress", Priority: "critical",
+		CreatedAt: stamp, UpdatedAt: "2026-12-10T12:00:00Z", Body: "x\n",
+	})
+	if _, stderr, code := runPK(t, home, "update", "jobforge-00000001-a", "--type", "refactor"); code != 0 {
+		t.Fatalf("set type: exit %d\n%s", code, stderr)
+	}
+	stdout, stderr, code := runPK(t, home, "list", "jobforge")
+	if code != 0 || stderr != "" {
+		t.Fatalf("exit %d\n%s", code, stderr)
+	}
+	want := "jobforge-00000001-a                                                 in-progress  critical  refactor  C++\n" +
+		"jobforge-00000002-" + longSlug + "  open         -         -         Long\n"
+	if stdout != want {
+		t.Fatalf("stdout = %q\nwant %q", stdout, want)
+	}
+}
+
 func TestListDefaultLine(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "parkway")
 	addJobforge(t, home)
@@ -460,7 +504,7 @@ func TestListDefaultLine(t *testing.T) {
 	if code != 0 || stderr != "" {
 		t.Errorf("exit %d\n%s", code, stderr)
 	}
-	const want = "jobforge-00000001-ticket\topen\thigh\t-\tWorker retry storm when queue broker hiccups\n"
+	const want = "jobforge-00000001-ticket  open  high  -  Worker retry storm when queue broker hiccups\n"
 	if stdout != want {
 		t.Fatalf("stdout = %q\nwant %q", stdout, want)
 	}
@@ -488,11 +532,11 @@ func TestListOrdersByUpdatedAtThenID(t *testing.T) {
 	if code != 0 || stderr != "" {
 		t.Errorf("exit %d\n%s", code, stderr)
 	}
-	const want = "jobforge-00000006-ticket\topen\t-\t-\tUpdatedWins\n" +
-		"jobforge-00000002-ticket\topen\t-\t-\tNewest\n" +
-		"jobforge-000009rf-ticket\topen\t-\t-\tOlder\n" +
-		"jobforge-000009rg-ticket\topen\t-\t-\tOldestSeq\n" +
-		"jobforge-00000001-ticket\tin-progress\t-\t-\tMtimeWins\n"
+	const want = "jobforge-00000006-ticket  open         -  -  UpdatedWins\n" +
+		"jobforge-00000002-ticket  open         -  -  Newest\n" +
+		"jobforge-000009rf-ticket  open         -  -  Older\n" +
+		"jobforge-000009rg-ticket  open         -  -  OldestSeq\n" +
+		"jobforge-00000001-ticket  in-progress  -  -  MtimeWins\n"
 	if stdout != want {
 		t.Errorf("stdout = %q\nwant %q", stdout, want)
 	}
@@ -501,13 +545,13 @@ func TestListOrdersByUpdatedAtThenID(t *testing.T) {
 	if code != 0 || stderr != "" {
 		t.Errorf("completed exit %d\n%s", code, stderr)
 	}
-	const completed = "jobforge-00000003-ticket\tcompleted\t-\t-\tHidden\n"
+	const completed = "jobforge-00000003-ticket  completed  -  -  Hidden\n"
 	if stdout != completed {
 		t.Errorf("completed stdout = %q\nwant %q", stdout, completed)
 	}
 
 	stdout, stderr, code = runPK(t, home, "list", "jobforge", "--status", "completed", "--status", "closed")
-	const both = "jobforge-00000003-ticket\tcompleted\t-\t-\tHidden\njobforge-00000004-ticket\tclosed\t-\t-\tClosed\n"
+	const both = "jobforge-00000003-ticket  completed  -  -  Hidden\njobforge-00000004-ticket  closed     -  -  Closed\n"
 	if code != 0 || stderr != "" {
 		t.Errorf("replaced exit %d\n%s", code, stderr)
 	}
@@ -516,7 +560,7 @@ func TestListOrdersByUpdatedAtThenID(t *testing.T) {
 	}
 
 	stdout, stderr, code = runPK(t, home, "list", "jobforge", "--status", "open")
-	const opens = "jobforge-00000006-ticket\topen\t-\t-\tUpdatedWins\njobforge-00000002-ticket\topen\t-\t-\tNewest\njobforge-000009rf-ticket\topen\t-\t-\tOlder\njobforge-000009rg-ticket\topen\t-\t-\tOldestSeq\n"
+	const opens = "jobforge-00000006-ticket  open  -  -  UpdatedWins\njobforge-00000002-ticket  open  -  -  Newest\njobforge-000009rf-ticket  open  -  -  Older\njobforge-000009rg-ticket  open  -  -  OldestSeq\n"
 	if code != 0 || stderr != "" {
 		t.Errorf("open exit %d\n%s", code, stderr)
 	}
@@ -546,33 +590,33 @@ func TestListFiltersTagsAndPriority(t *testing.T) {
 		writeTicket(t, home, doc)
 	}
 	stdout, stderr, code := runPK(t, home, "list", "jobforge", "--tag", "a", "--tag", "b")
-	const both = "jobforge-00000001-ticket\topen\thigh\t-\tBoth\njobforge-00000003-ticket\topen\t-\t-\tNoPri\n"
+	const both = "jobforge-00000001-ticket  open  high  -  Both\njobforge-00000003-ticket  open  -     -  NoPri\n"
 	if code != 0 || stderr != "" || stdout != both {
 		t.Errorf("tags stdout = %q exit %d\n%s", stdout, code, stderr)
 	}
 	stdout, stderr, code = runPK(t, home, "list", "jobforge", "--priority", "high")
-	const highs = "jobforge-00000001-ticket\topen\thigh\t-\tBoth\njobforge-00000002-ticket\topen\thigh\t-\tOnlyA\njobforge-00000005-ticket\topen\thigh\t-\tCase\n"
+	const highs = "jobforge-00000001-ticket  open  high  -  Both\njobforge-00000002-ticket  open  high  -  OnlyA\njobforge-00000005-ticket  open  high  -  Case\n"
 	if code != 0 || stderr != "" || stdout != highs {
 		t.Errorf("priority stdout = %q exit %d\n%s", stdout, code, stderr)
 	}
 	stdout, stderr, code = runPK(t, home, "list", "jobforge", "--tag=a", "--tag=b", "--priority=high")
-	if code != 0 || stderr != "" || stdout != "jobforge-00000001-ticket\topen\thigh\t-\tBoth\n" {
+	if code != 0 || stderr != "" || stdout != "jobforge-00000001-ticket  open  high  -  Both\n" {
 		t.Errorf("both filters stdout = %q exit %d\n%s", stdout, code, stderr)
 	}
 	stdout, stderr, code = runPK(t, home, "list", "jobforge", "--status=completed", "--tag=a")
-	if code != 0 || stderr != "" || stdout != "jobforge-00000004-ticket\tcompleted\thigh\t-\tDone\n" {
+	if code != 0 || stderr != "" || stdout != "jobforge-00000004-ticket  completed  high  -  Done\n" {
 		t.Errorf("completed tag stdout = %q exit %d\n%s", stdout, code, stderr)
 	}
 	stdout, stderr, code = runPK(t, home, "list", "jobforge", "--priority", "low", "--priority", "high")
-	const either = "jobforge-00000001-ticket\topen\thigh\t-\tBoth\n" +
-		"jobforge-00000002-ticket\topen\thigh\t-\tOnlyA\n" +
-		"jobforge-00000005-ticket\topen\thigh\t-\tCase\n" +
-		"jobforge-00000006-ticket\topen\tlow\t-\tLow\n"
+	const either = "jobforge-00000001-ticket  open  high  -  Both\n" +
+		"jobforge-00000002-ticket  open  high  -  OnlyA\n" +
+		"jobforge-00000005-ticket  open  high  -  Case\n" +
+		"jobforge-00000006-ticket  open  low   -  Low\n"
 	if code != 0 || stderr != "" || stdout != either {
 		t.Errorf("priority or stdout = %q exit %d\n%s", stdout, code, stderr)
 	}
 	stdout, stderr, code = runPK(t, home, "list", "jobforge", "--priority", "low")
-	if code != 0 || stderr != "" || stdout != "jobforge-00000006-ticket\topen\tlow\t-\tLow\n" {
+	if code != 0 || stderr != "" || stdout != "jobforge-00000006-ticket  open  low  -  Low\n" {
 		t.Fatalf("low stdout = %q exit %d\n%s", stdout, code, stderr)
 	}
 }
@@ -747,7 +791,7 @@ func TestListDropsMissingFileAndSeesTitleEdit(t *testing.T) {
 		CreatedAt: stamp, UpdatedAt: stamp, Mtime: when, Body: "b\n",
 	})
 	stdout, stderr, code := runPK(t, home, "list", "jobforge")
-	const both = "jobforge-00000001-ticket\topen\t-\t-\tFirst\njobforge-00000002-ticket\topen\t-\t-\tSecond\n"
+	const both = "jobforge-00000001-ticket  open  -  -  First\njobforge-00000002-ticket  open  -  -  Second\n"
 	if code != 0 || stderr != "" || stdout != both {
 		t.Errorf("stdout = %q exit %d\n%s", stdout, code, stderr)
 	}
@@ -778,7 +822,7 @@ func TestListDropsMissingFileAndSeesTitleEdit(t *testing.T) {
 		t.Fatal(err)
 	}
 	stdout, stderr, code = runPK(t, home, "list", "jobforge")
-	if code != 0 || stderr != "" || !strings.Contains(stdout, "jobforge-00000001-ticket\topen\t-\t-\tFirst\n") {
+	if code != 0 || stderr != "" || !strings.Contains(stdout, "jobforge-00000001-ticket  open  -  -  First\n") {
 		t.Errorf("renamed stdout = %q exit %d\n%s", stdout, code, stderr)
 	}
 	if string(mustRead(t, path)) != edited {
@@ -797,7 +841,7 @@ func TestListIgnoresFilesOutsideRegisteredRepos(t *testing.T) {
 	plant(t, home, "issues/jobforge/notes.md", "not frontmatter\n")
 	plant(t, home, "issues/jobforge/jobforge-1.md", "not frontmatter\n")
 	stdout, stderr, code := runPK(t, home, "list", "jobforge")
-	if code != 0 || stderr != "" || stdout != "jobforge-00000001-ticket\topen\t-\t-\tKept\n" {
+	if code != 0 || stderr != "" || stdout != "jobforge-00000001-ticket  open  -  -  Kept\n" {
 		t.Fatalf("stdout = %q exit %d\n%s", stdout, code, stderr)
 	}
 }
@@ -811,7 +855,7 @@ func TestListDoesNotSkipUnreadableTicket(t *testing.T) {
 	})
 	plant(t, home, "issues/jobforge/jobforge-00000002-ticket.md", "---\nid: jobforge-2\nrepo: jobforge\ntitle: Bad\nstatus: open\ncreated_at: "+stamp+"\nupdated_at: "+stamp+"\n---\n\n")
 	stdout, stderr, code := runPK(t, home, "list", "jobforge")
-	if code != 0 || stderr != "" || stdout != "jobforge-00000001-ticket\topen\t-\t-\tKeep\n" {
+	if code != 0 || stderr != "" || stdout != "jobforge-00000001-ticket  open  -  -  Keep\n" {
 		t.Errorf("exit %d\nstdout %q\nstderr %s", code, stdout, stderr)
 	}
 	stdout, stderr, code = runPK(t, home, "--json", "list", "jobforge")
