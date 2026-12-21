@@ -1,6 +1,6 @@
 # The op log is the record
 
-Status: Accepted. [ADR 0005](0005-repo-tags-are-ops.md) amends this: the log is also the record of each Repo's Tags.
+Status: Accepted. [ADR 0005](0005-repo-tags-are-ops.md) amends this: the log is also the record of each Repo's Tags. [ADR 0007](0007-repo-info-returns-ticket-file-directory.md) amends this: `pk repo info` rewrites one Repo's Ticket files under the lock and returns that directory.
 
 ## Context
 

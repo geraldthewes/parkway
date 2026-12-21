@@ -6,7 +6,7 @@ scope:
   - "cmd/**/*_test.go"
   - ".github/**"
 level: "mandatory"
-source: "docs/spec.md:251"
+source: "docs/spec.md:286"
 coverage_unit: "review"
 ---
 

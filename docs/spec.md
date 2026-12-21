@@ -196,7 +196,7 @@ The body is freeform Markdown. `templates/default.md` is body text only. `pk new
 
 Later edits may delete or rename those headings. Parkway does not validate the body.
 
-The **Ticket** file is a projection of the **Op log**. Readers do not parse it. `pk show` and `pk reindex` overwrite a hand edit. A file under `issues/` that the log does not produce is a `parse` error on `pk reindex`, and that command names the path. `pk list`, `pk search`, `pk show`, `pk update`, and `pk promote` do not turn that file into a **Ticket**.
+The **Ticket** file is a projection of the **Op log**. Readers do not parse it. `pk show`, `pk repo info`, and `pk reindex` overwrite a hand edit. A file under `issues/` that the log does not produce is a `parse` error on `pk reindex`, and that command names the path. `pk repo info` applies that same `parse` rule to the named **Repo**'s directory. `pk list`, `pk search`, `pk show`, `pk update`, and `pk promote` do not turn that file into a **Ticket**.
 
 ## Status
 
@@ -215,9 +215,9 @@ Any status may be set from any other. Setting `external_id` does not change stat
 
 ## Writes
 
-A **Ticket** or **Tag** write takes an exclusive advisory lock on `$PARKWAY_HOME/parkway.lock` for the append and both projections. `ops.jsonl` is appended and synced. The **Ticket** file is written to a temporary file in the same directory, synced, and renamed over the target. `pk repo add` takes that lock for the `repos.toml` temp-file replace and does not append an **Op**.
+A **Ticket** or **Tag** write takes an exclusive advisory lock on `$PARKWAY_HOME/parkway.lock` for the append and both projections. `ops.jsonl` is appended and synced. The **Ticket** file is written to a temporary file in the same directory, synced, and renamed over the target. `pk repo add` takes that lock for the `repos.toml` temp-file replace and does not append an **Op**. `pk repo info` takes that lock for the log read and the rewrite of that **Repo**'s **Ticket** files, then releases it before printing.
 
-Readers do not take the lock. A trailing partial line in `ops.jsonl`, one with no newline, is ignored. A reader may project a **Ticket** it read before a concurrent append. The next `pk show` or `pk reindex` rewrites the file from the log.
+Readers do not take the lock. A trailing partial line in `ops.jsonl`, one with no newline, is ignored. A reader may project a **Ticket** it read before a concurrent append. The next `pk show`, `pk repo info`, or `pk reindex` rewrites the file from the log.
 
 An update that leaves every field unchanged appends nothing and does not rewrite the file. `updated_at` stays at the latest **Op**'s time.
 
@@ -281,9 +281,9 @@ When an existing `index.sqlite` lacks the `type` column, opening it adds the col
 
 `tags` is a JSON array. `file_mtime_nsec` and `file_size` record the projection file at the last index rebuild, or zero when that file is missing. They are not the freshness signal. `repo_tags` is the **Repo**'s current **Tags**, one row per spelling. `pk reindex` rebuilds both tables from `ops.jsonl`. It does not add a **Tag** because a **Ticket** carries the spelling.
 
-Before `pk show`, `pk list`, `pk search`, `pk update`, `pk promote`, `pk tag list`, or `pk repo list` answers, Parkway compares `ops.jsonl` size and mtime with the index. A mismatch replays the log into the index. A missing log is size 0 and mtime 0. Ordering uses `updated_at` descending, then **Ticket id** byte order ascending. `pk show` and `pk reindex` also rewrite **Ticket** files. `pk list`, `pk search`, `pk update`, `pk promote`, and `pk tag list` do not rewrite files on that refresh. `pk update` still projects the **Ticket** it changes.
+Before `pk show`, `pk list`, `pk search`, `pk update`, `pk promote`, `pk tag list`, `pk repo list`, or `pk repo info` answers, Parkway compares `ops.jsonl` size and mtime with the index. A mismatch replays the log into the index. A missing log is size 0 and mtime 0. Ordering uses `updated_at` descending, then **Ticket id** byte order ascending. `pk show`, `pk repo info`, and `pk reindex` also rewrite **Ticket** files. `pk list`, `pk search`, `pk update`, `pk promote`, and `pk tag list` do not rewrite files on that refresh. `pk update` still projects the **Ticket** it changes. After `pk repo info` rewrites that **Repo**'s files, the index records the new file size and mtime.
 
-`pk list`, `pk show`, `pk update`, and `pk search` stay under 50 ms for 5,000 **Tickets** on a local disk, aside from a cold `pk reindex`, or from `pk show`, `pk list`, `pk search`, `pk update`, `pk promote`, or `pk repo list` replaying the log when `ops.jsonl` size or mtime does not match the index. Ship a benchmark. Do not fail CI on a shared runner's wall clock.
+`pk list`, `pk show`, `pk update`, and `pk search` stay under 50 ms for 5,000 **Tickets** on a local disk, aside from a cold `pk reindex`, from `pk repo info` rewriting that **Repo**'s **Ticket** files, or from `pk show`, `pk list`, `pk search`, `pk update`, `pk promote`, `pk repo list`, or `pk repo info` replaying the log when `ops.jsonl` size or mtime does not match the index. Ship a benchmark. Do not fail CI on a shared runner's wall clock.
 
 ## Command contract
 
@@ -342,6 +342,40 @@ JSON `data`:
 ```json
 {"repos": [{"id": "jobforge", "git_url": "git@github.com:org/jobforge.git", "open": 2, "in_progress": 1}]}
 ```
+
+### `pk repo info <repo>`
+
+Requires one **Repo**. With no **Repo**, an extra argument, or an unknown flag, exit `usage`. An unknown **Repo** is `not_found` and does not create `PARKWAY_HOME`.
+
+The command takes `parkway.lock`, replays `ops.jsonl` into the index when the log is stale, and reads **Tags** and status counts from that replay. It inspects only `issues/<repo>/`. A non-canonical name, a non-file, a file the log does not produce, or `issues/<repo>` existing as a non-directory is `parse`, names the path, prints no payload, and rewrites nothing. Other **Repos** and unregistered directories under `issues/` stay with `pk reindex`.
+
+It then rewrites every **Ticket** file in that **Repo**, all four statuses, even when the bytes already match the log. A missing file comes back. A hand edit is overwritten. A **Repo** with no **Tickets** still returns the directory path and does not create an empty directory. If one rewrite fails, exit `1`, name that **Ticket id**, print no payload, and leave files already rewritten. After a successful rewrite, the index records the new file size and mtime. The lock is released before printing.
+
+`home` and `tickets_dir` are absolute cleaned paths. Counts come from the **Op log**. `tags` is the **Repo**'s current **Tags** in byte order.
+
+Human stdout:
+
+```text
+id: jobforge
+git_url: git@github.com:org/jobforge.git
+home: /home/gerald/.parkway
+tickets_dir: /home/gerald/.parkway/issues/jobforge
+open: 2
+in_progress: 1
+completed: 4
+closed: 1
+tags: queue retries
+```
+
+When the **Repo** has no **Tags**, print `tags: ~`. A **Tag** may contain spaces, so that human line can be ambiguous. JSON `tags` and `pk tag list` stay exact.
+
+JSON `data`:
+
+```json
+{"repo": {"id": "jobforge", "git_url": "git@github.com:org/jobforge.git", "home": "/home/gerald/.parkway", "tickets_dir": "/home/gerald/.parkway/issues/jobforge", "open": 2, "in_progress": 1, "completed": 4, "closed": 1, "tags": ["queue", "retries"]}}
+```
+
+JSON `data.repo` key order is `id`, `git_url`, `home`, `tickets_dir`, `open`, `in_progress`, `completed`, `closed`, `tags`. `tags` is always an array. This command is outside the 50 ms target.
 
 ### `pk new <repo> <title>`
 
@@ -519,7 +553,7 @@ Each row is a test.
 | 14 | `pk repo list` reports id, URL, and open / in-progress counts |
 | 15 | `pk update --status in-progress --branch feat/retry` sets those fields and leaves tags alone. `--branch=` removes the branch. Moving back to `open` keeps the branch |
 | 16 | `--append` adds the chunk under a blank line and preserves earlier body text |
-| 17 | A direct edit of a **Ticket** file is overwritten by `pk show` and `pk reindex`. `pk show`, `pk search`, `pk list`, and `pk promote` return the log |
+| 17 | A direct edit of a **Ticket** file is overwritten by `pk show`, `pk repo info`, and `pk reindex`. `pk show`, `pk search`, `pk list`, and `pk promote` return the log |
 | 18 | `pk search "retry storm"` matches across **Repos** and across `completed` and `closed`. `--repo` and `--status` narrow it. Search is case-insensitive. `--tag` filters stay case-sensitive |
 | 19 | `pk promote` exits `0`, prints `git_url` from the registry and the full body, and leaves the file's bytes unchanged |
 | 20 | After `pk update --external-id JF-123 --external-url https://example.invalid/JF-123`, status is unchanged and a second `pk promote` includes that id |
@@ -533,3 +567,4 @@ Each row is a test.
 | 28 | `pk update --add-tag` of a new **Tag** without a terminal is `invalid` and does not change the **Ticket**. On a terminal, `no` appends nothing. `yes` appends `tag_create` and, when the **Ticket** changed, one update. `--json` on a terminal does not ask. Two new spellings ask twice, then append two `tag_create` **Ops** and one update. `--remove-tag` does not append `tag_delete` |
 | 29 | `pk reindex` rebuilds **Tags** from Tag **Ops**. A **Ticket** spelling with no Tag **Op** is not a **Tag**. A Tag **Op** for an unregistered **Repo**, or a Tag **Op** that includes `id`, is `parse` and does not replace the index |
 | 30 | `pk update --type Feat` appends an update **Op** with field `type` and value `feat`. `--type=` clears it and appends that clear. Repeating the stored noun appends nothing. `feature`, and `--type=` on `pk list` or `pk search`, are `invalid` and write nothing. A search token does not match **Type**. The human list column after priority is the noun, or `-` when unset. Show JSON, list JSON, and `pk promote` include `type`, null when unset |
+| 31 | `pk repo info jobforge` rewrites that **Repo**'s **Ticket** files, prints absolute `home` and `tickets_dir`, status counts, and current **Tags**. An empty **Repo** does not create `issues/jobforge`. A missing **Repo** is `not_found` and does not create `PARKWAY_HOME`. A stray file under `issues/jobforge/` is `parse` and rewrites nothing. JSON `data.repo` uses the key order in this spec |

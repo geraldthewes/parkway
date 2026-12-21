@@ -92,6 +92,8 @@ func runRepo(args []string, env []string, stdout, stderr io.Writer, asJSON bool)
 		return runRepoAdd(args[1:], env, stdout, stderr, asJSON)
 	case "list":
 		return runRepoList(args[1:], env, stdout, stderr, asJSON)
+	case "info":
+		return runRepoInfo(args[1:], env, stdout, stderr, asJSON)
 	default:
 		msg := fmt.Sprintf("pk repo %s: unknown command\n\n%s", args[0], usageText())
 		return fail(stdout, stderr, asJSON, pkerr.New(pkerr.Usage, msg))
@@ -376,6 +378,7 @@ func usageText() string {
 commands:
   repo add <id> --git-url <url>
   repo list
+  repo info <repo>
   new <repo> <title>
   list <repo>
   show <id>
