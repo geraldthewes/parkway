@@ -101,6 +101,7 @@ func TestSlugSpelling(t *testing.T) {
 		{title: strings.Repeat("a", 32), want: strings.Repeat("a", 32)},
 		{title: strings.Repeat("b", 33), want: strings.Repeat("b", 32)},
 		{title: "ab " + strings.Repeat("a", 28) + " zzz", want: "ab-" + strings.Repeat("a", 28)},
+		{title: "ab " + strings.Repeat("a", 29) + " zzz", want: "ab-" + strings.Repeat("a", 29)},
 	}
 	for _, tc := range cases {
 		t.Run(tc.title, func(t *testing.T) {
