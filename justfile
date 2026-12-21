@@ -21,7 +21,19 @@ install:
     claude=${HOME}/.claude/skills/pk
     stage=${HOME}/.agents/skills/.pk.new
 
+    # Keep this helper identical to unlock_tree in install.sh.
+    unlock_tree() {
+      if [ -d "$1" ] && [ ! -L "$1" ]; then
+        chmod -R u+w "$1" || return 1
+      fi
+      return 0
+    }
+
     mkdir -p "${HOME}/.agents/skills" "${HOME}/.claude/skills" || {
+      printf '%s\n' "$skill_fail" >&2
+      exit 1
+    }
+    unlock_tree "$stage" || {
       printf '%s\n' "$skill_fail" >&2
       exit 1
     }
@@ -30,12 +42,24 @@ install:
       exit 1
     }
     if ! cp -R "$src" "$stage"; then
+      unlock_tree "$stage" || {
+        printf '%s\n' "$skill_fail" >&2
+        exit 1
+      }
       rm -rf "$stage"
       printf '%s\n' "$skill_fail" >&2
       exit 1
     fi
+    if ! unlock_tree "$stage"; then
+      printf '%s\n' "$skill_fail" >&2
+      exit 1
+    fi
     if [ -e "$agents" ] || [ -L "$agents" ]; then
-      if ! rm -rf "$agents"; then
+      if ! unlock_tree "$agents" || ! rm -rf "$agents"; then
+        unlock_tree "$stage" || {
+          printf '%s\n' "$skill_fail" >&2
+          exit 1
+        }
         rm -rf "$stage"
         printf '%s\n' "$skill_fail" >&2
         exit 1
