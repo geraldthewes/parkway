@@ -167,6 +167,15 @@ func TestRerunReplacesTheSkillDirectory(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(side, "notes.md"), []byte("note\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Chmod(side, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { makeTreeWritable(side) })
+	sideInfo, err := os.Lstat(side)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sideMode := sideInfo.Mode()
 	agents := filepath.Join(home, ".agents", "skills", "pk")
 	if err := os.MkdirAll(filepath.Dir(agents), 0o755); err != nil {
 		t.Fatal(err)
@@ -197,6 +206,13 @@ func TestRerunReplacesTheSkillDirectory(t *testing.T) {
 	assertAbsent(t, filepath.Join(agents, "notes.md"))
 	if mustRead(t, filepath.Join(side, "notes.md")) != "note\n" {
 		t.Fatal("symlink target was modified")
+	}
+	gotSide, err := os.Lstat(side)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotSide.Mode() != sideMode {
+		t.Fatalf("%s mode = %s, want %s", side, gotSide.Mode(), sideMode)
 	}
 	assertSymlink(t, claude, agents)
 	assertAbsent(t, filepath.Join(claude, "extra.txt"))
