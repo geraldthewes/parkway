@@ -288,6 +288,85 @@ func TestRerunReplacesAReadOnlyModuleSkill(t *testing.T) {
 	assertSymlink(t, claude, agents)
 }
 
+func TestInstallRemovesAReadOnlyLeftoverStage(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("read-only directory removal depends on DAC, which euid 0 bypasses")
+	}
+	home := t.TempDir()
+	t.Cleanup(func() { makeTreeWritable(home) })
+	agents := filepath.Join(home, ".agents", "skills", "pk")
+	if err := os.MkdirAll(agents, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(agents, "SKILL.md"), []byte("keep\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	stage := filepath.Join(home, ".agents", "skills", ".pk.new")
+	if err := os.MkdirAll(stage, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(stage, "SKILL.md"), []byte("stale\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(filepath.Join(stage, "SKILL.md"), 0o444); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(stage, 0o555); err != nil {
+		t.Fatal(err)
+	}
+
+	gobin := filepath.Join(t.TempDir(), "gobin")
+	mod := writeModuleSkill(t, skillBody)
+	log := filepath.Join(t.TempDir(), "go.log")
+	stdout, stderr, code := runInstall(t, scriptEnv(t, home, log, "go version go1.27.5 linux/amd64", gobin, "", mod))
+	if code != 0 || stderr != "" {
+		t.Fatalf("exit=%d stderr=%q\nstdout:\n%s", code, stderr, stdout)
+	}
+	if got := mustRead(t, filepath.Join(agents, "SKILL.md")); got != skillBody {
+		t.Fatalf("skill = %q, want %q", got, skillBody)
+	}
+	assertAbsent(t, stage)
+	assertSymlink(t, filepath.Join(home, ".claude", "skills", "pk"), agents)
+}
+
+func TestCopyFailureCleansTheStageAndKeepsTheSkill(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("copy denial depends on DAC, which euid 0 bypasses")
+	}
+	home := t.TempDir()
+	t.Cleanup(func() { makeTreeWritable(home) })
+	agents := filepath.Join(home, ".agents", "skills", "pk", "SKILL.md")
+	if err := os.MkdirAll(filepath.Dir(agents), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(agents, []byte("keep\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mod := writeModuleSkill(t, skillBody)
+	makeModuleSkillReadOnly(t, mod)
+	ref := filepath.Join(moduleSkillDir(mod), "references")
+	note := filepath.Join(ref, "note.md")
+	if err := os.Chmod(ref, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(note, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(ref, 0o555); err != nil {
+		t.Fatal(err)
+	}
+
+	log := filepath.Join(t.TempDir(), "go.log")
+	stdout, stderr, code := runInstall(t, scriptEnv(t, home, log, "go version go1.27.5 linux/amd64", filepath.Join(t.TempDir(), "gobin"), "", mod))
+	if code != 1 || stdout != "" || !strings.HasSuffix(stderr, skillFail) {
+		t.Fatalf("exit=%d stdout=%q stderr=%q", code, stdout, stderr)
+	}
+	if got := mustRead(t, agents); got != "keep\n" {
+		t.Fatalf("skill = %q, want %q", got, "keep\n")
+	}
+	assertAbsent(t, filepath.Join(home, ".agents", "skills", ".pk.new"))
+}
+
 func TestGoInstallFailureLeavesTheSkill(t *testing.T) {
 	home := t.TempDir()
 	agents := filepath.Join(home, ".agents", "skills", "pk", "SKILL.md")
