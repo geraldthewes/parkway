@@ -38,6 +38,7 @@ CGO_ENABLED=0 go build -o pk ./cmd/pk
 
 - `repo add`
 - `repo list`
+- `repo info`
 - `new`
 - `list`
 - `show`

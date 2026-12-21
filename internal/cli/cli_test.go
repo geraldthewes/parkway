@@ -100,6 +100,7 @@ func TestNoArgsIsUsageAndNamesCommands(t *testing.T) {
 	for _, line := range []string{
 		"\n  repo add ",
 		"\n  repo list\n",
+		"\n  repo info ",
 		"\n  new ",
 		"\n  list ",
 		"\n  show ",
@@ -577,6 +578,7 @@ func TestJSONUsageNamesCommands(t *testing.T) {
 	for _, line := range []string{
 		"\n  repo add ",
 		"\n  repo list\n",
+		"\n  repo info ",
 		"\n  new ",
 		"\n  list ",
 		"\n  show ",

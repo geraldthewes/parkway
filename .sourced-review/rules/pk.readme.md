@@ -4,7 +4,7 @@ skill: "practices"
 scope:
   - "README.md"
 level: "mandatory"
-source: "docs/spec.md:433-435"
+source: "docs/spec.md:530-532"
 coverage_unit: "file"
 ---
 
