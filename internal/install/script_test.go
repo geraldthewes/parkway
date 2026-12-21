@@ -286,8 +286,9 @@ func TestRerunReplacesAReadOnlyModuleSkill(t *testing.T) {
 	}
 	agents := filepath.Join(home, ".agents", "skills", "pk")
 	claude := filepath.Join(home, ".claude", "skills", "pk")
-	if mustRead(t, filepath.Join(agents, "SKILL.md")) != "one\n" {
-		t.Fatal("first skill content")
+	skill := filepath.Join(agents, "SKILL.md")
+	if got := mustRead(t, skill); got != "one\n" {
+		t.Fatalf("%s = %q, want %q", skill, got, "one\n")
 	}
 
 	replaceModuleSkill(t, mod, "two\n")
@@ -296,8 +297,8 @@ func TestRerunReplacesAReadOnlyModuleSkill(t *testing.T) {
 	if code != 0 || stderr != "" {
 		t.Fatalf("second exit=%d stderr=%q\nstdout:\n%s", code, stderr, stdout)
 	}
-	if mustRead(t, filepath.Join(agents, "SKILL.md")) != "two\n" {
-		t.Fatal("skill was not replaced")
+	if got := mustRead(t, skill); got != "two\n" {
+		t.Fatalf("%s = %q, want %q", skill, got, "two\n")
 	}
 	assertSymlink(t, claude, agents)
 }
