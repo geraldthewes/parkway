@@ -21,6 +21,7 @@ install:
     claude=${HOME}/.claude/skills/pk
     stage=${HOME}/.agents/skills/.pk.new
 
+    # Keep this helper identical to unlock_tree in install.sh.
     unlock_tree() {
       if [ -d "$1" ] && [ ! -L "$1" ]; then
         chmod -R u+w "$1" || return 1

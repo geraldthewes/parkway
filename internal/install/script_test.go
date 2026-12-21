@@ -167,6 +167,15 @@ func TestRerunReplacesTheSkillDirectory(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(side, "notes.md"), []byte("note\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Chmod(side, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { makeTreeWritable(side) })
+	sideInfo, err := os.Lstat(side)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sideMode := sideInfo.Mode()
 	agents := filepath.Join(home, ".agents", "skills", "pk")
 	if err := os.MkdirAll(filepath.Dir(agents), 0o755); err != nil {
 		t.Fatal(err)
@@ -198,6 +207,13 @@ func TestRerunReplacesTheSkillDirectory(t *testing.T) {
 	if mustRead(t, filepath.Join(side, "notes.md")) != "note\n" {
 		t.Fatal("symlink target was modified")
 	}
+	gotSide, err := os.Lstat(side)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotSide.Mode() != sideMode {
+		t.Fatalf("%s mode = %s, want %s", side, gotSide.Mode(), sideMode)
+	}
 	assertSymlink(t, claude, agents)
 	assertAbsent(t, filepath.Join(claude, "extra.txt"))
 
@@ -218,10 +234,45 @@ func TestRerunReplacesTheSkillDirectory(t *testing.T) {
 	assertSymlink(t, claude, agents)
 }
 
-func TestRerunReplacesAReadOnlyModuleSkill(t *testing.T) {
-	if os.Geteuid() == 0 {
-		t.Skip("read-only directory removal depends on DAC, which euid 0 bypasses")
+func TestInstallReplacesAClaudeSymlink(t *testing.T) {
+	home := t.TempDir()
+	gobin := filepath.Join(t.TempDir(), "gobin")
+	mod := writeModuleSkill(t, skillBody)
+	side := filepath.Join(t.TempDir(), "side")
+	if err := os.MkdirAll(side, 0o755); err != nil {
+		t.Fatal(err)
 	}
+	marker := filepath.Join(side, "keep.md")
+	if err := os.WriteFile(marker, []byte("keep\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	claude := filepath.Join(home, ".claude", "skills", "pk")
+	if err := os.MkdirAll(filepath.Dir(claude), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(side, claude); err != nil {
+		t.Fatal(err)
+	}
+
+	log := filepath.Join(t.TempDir(), "go.log")
+	stdout, stderr, code := runInstall(t, scriptEnv(t, home, log, "go version go1.27.5 linux/amd64", gobin, "", mod))
+	if code != 0 || stderr != "" {
+		t.Fatalf("exit=%d stderr=%q\nstdout:\n%s", code, stderr, stdout)
+	}
+	agents := filepath.Join(home, ".agents", "skills", "pk")
+	assertRealDir(t, agents)
+	if got := mustRead(t, filepath.Join(agents, "SKILL.md")); got != skillBody {
+		t.Fatalf("skill = %q, want %q", got, skillBody)
+	}
+	assertSymlink(t, claude, agents)
+	assertRealDir(t, side)
+	if got := mustRead(t, marker); got != "keep\n" {
+		t.Fatalf("%s = %q, want %q", marker, got, "keep\n")
+	}
+}
+
+func TestRerunReplacesAReadOnlyModuleSkill(t *testing.T) {
+	skipWithoutPOSIXDAC(t, "read-only directory removal")
 	home := t.TempDir()
 	t.Cleanup(func() { makeTreeWritable(home) })
 	gobin := filepath.Join(t.TempDir(), "gobin")
@@ -235,8 +286,9 @@ func TestRerunReplacesAReadOnlyModuleSkill(t *testing.T) {
 	}
 	agents := filepath.Join(home, ".agents", "skills", "pk")
 	claude := filepath.Join(home, ".claude", "skills", "pk")
-	if mustRead(t, filepath.Join(agents, "SKILL.md")) != "one\n" {
-		t.Fatal("first skill content")
+	skill := filepath.Join(agents, "SKILL.md")
+	if got := mustRead(t, skill); got != "one\n" {
+		t.Fatalf("%s = %q, want %q", skill, got, "one\n")
 	}
 
 	replaceModuleSkill(t, mod, "two\n")
@@ -245,10 +297,139 @@ func TestRerunReplacesAReadOnlyModuleSkill(t *testing.T) {
 	if code != 0 || stderr != "" {
 		t.Fatalf("second exit=%d stderr=%q\nstdout:\n%s", code, stderr, stdout)
 	}
-	if mustRead(t, filepath.Join(agents, "SKILL.md")) != "two\n" {
-		t.Fatal("skill was not replaced")
+	if got := mustRead(t, skill); got != "two\n" {
+		t.Fatalf("%s = %q, want %q", skill, got, "two\n")
 	}
 	assertSymlink(t, claude, agents)
+}
+
+func TestJustInstallReplacesAReadOnlySkill(t *testing.T) {
+	skipWithoutPOSIXDAC(t, "read-only directory removal")
+	if _, err := exec.LookPath("just"); err != nil {
+		t.Fatal("just is required to cover the justfile install recipe")
+	}
+	home := t.TempDir()
+	t.Cleanup(func() { makeTreeWritable(home) })
+
+	agents := filepath.Join(home, ".agents", "skills", "pk")
+	if err := os.MkdirAll(agents, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	skill := filepath.Join(agents, "SKILL.md")
+	if err := os.WriteFile(skill, []byte("old\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(skill, 0o444); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(agents, 0o555); err != nil {
+		t.Fatal(err)
+	}
+
+	log := filepath.Join(t.TempDir(), "go.log")
+	stub := writeStub(t)
+	stdout, stderr, code := runJustInstall(t, []string{
+		"PATH=" + stub + ":/usr/bin:/bin",
+		"HOME=" + home,
+		"GO_LOG=" + log,
+	})
+	if code != 0 {
+		t.Fatalf("exit=%d stderr=%q\nstdout:\n%s", code, stderr, stdout)
+	}
+	want := mustRead(t, filepath.Join(repoRoot(t), ".agents", "skills", "pk", "SKILL.md"))
+	if got := mustRead(t, skill); got != want {
+		t.Fatalf("%s = %q, want %q", skill, got, want)
+	}
+	assertRealDir(t, agents)
+	assertSymlink(t, filepath.Join(home, ".claude", "skills", "pk"), agents)
+	assertAbsent(t, filepath.Join(home, ".agents", "skills", ".pk.new"))
+	recorded := mustRead(t, log)
+	if !strings.Contains(recorded, "invoke install ./cmd/pk cgo=0") {
+		t.Fatalf("just install did not run the local go install:\n%s", recorded)
+	}
+}
+
+func TestUnlockTreeHelpersStayIdentical(t *testing.T) {
+	script := unlockTreeBody(t, mustRead(t, scriptPath(t)))
+	recipe := unlockTreeBody(t, mustRead(t, filepath.Join(repoRoot(t), "justfile")))
+	if script != recipe {
+		t.Fatalf("install.sh unlock_tree =\n%s\njustfile unlock_tree =\n%s", script, recipe)
+	}
+}
+
+func TestInstallRemovesAReadOnlyLeftoverStage(t *testing.T) {
+	skipWithoutPOSIXDAC(t, "read-only directory removal")
+	home := t.TempDir()
+	t.Cleanup(func() { makeTreeWritable(home) })
+	agents := filepath.Join(home, ".agents", "skills", "pk")
+	if err := os.MkdirAll(agents, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(agents, "SKILL.md"), []byte("keep\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	stage := filepath.Join(home, ".agents", "skills", ".pk.new")
+	if err := os.MkdirAll(stage, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(stage, "SKILL.md"), []byte("stale\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(filepath.Join(stage, "SKILL.md"), 0o444); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(stage, 0o555); err != nil {
+		t.Fatal(err)
+	}
+
+	gobin := filepath.Join(t.TempDir(), "gobin")
+	mod := writeModuleSkill(t, skillBody)
+	log := filepath.Join(t.TempDir(), "go.log")
+	stdout, stderr, code := runInstall(t, scriptEnv(t, home, log, "go version go1.27.5 linux/amd64", gobin, "", mod))
+	if code != 0 || stderr != "" {
+		t.Fatalf("exit=%d stderr=%q\nstdout:\n%s", code, stderr, stdout)
+	}
+	if got := mustRead(t, filepath.Join(agents, "SKILL.md")); got != skillBody {
+		t.Fatalf("skill = %q, want %q", got, skillBody)
+	}
+	assertAbsent(t, stage)
+	assertSymlink(t, filepath.Join(home, ".claude", "skills", "pk"), agents)
+}
+
+func TestCopyFailureCleansTheStageAndKeepsTheSkill(t *testing.T) {
+	skipWithoutPOSIXDAC(t, "copy denial")
+	home := t.TempDir()
+	t.Cleanup(func() { makeTreeWritable(home) })
+	agents := filepath.Join(home, ".agents", "skills", "pk", "SKILL.md")
+	if err := os.MkdirAll(filepath.Dir(agents), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(agents, []byte("keep\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mod := writeModuleSkill(t, skillBody)
+	makeModuleSkillReadOnly(t, mod)
+	ref := filepath.Join(moduleSkillDir(mod), "references")
+	note := filepath.Join(ref, "note.md")
+	if err := os.Chmod(ref, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(note, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(ref, 0o555); err != nil {
+		t.Fatal(err)
+	}
+
+	log := filepath.Join(t.TempDir(), "go.log")
+	stdout, stderr, code := runInstall(t, scriptEnv(t, home, log, "go version go1.27.5 linux/amd64", filepath.Join(t.TempDir(), "gobin"), "", mod))
+	if code != 1 || stdout != "" || !strings.HasSuffix(stderr, skillFail) {
+		t.Fatalf("exit=%d stdout=%q stderr=%q", code, stdout, stderr)
+	}
+	if got := mustRead(t, agents); got != "keep\n" {
+		t.Fatalf("skill = %q, want %q", got, "keep\n")
+	}
+	assertAbsent(t, filepath.Join(home, ".agents", "skills", ".pk.new"))
 }
 
 func TestGoInstallFailureLeavesTheSkill(t *testing.T) {
@@ -275,9 +456,7 @@ func TestGoInstallFailureLeavesTheSkill(t *testing.T) {
 }
 
 func TestSkillWriteFailureReportsTheBinary(t *testing.T) {
-	if os.Geteuid() == 0 {
-		t.Skip("write denial depends on DAC, which euid 0 bypasses")
-	}
+	skipWithoutPOSIXDAC(t, "write denial")
 	home := t.TempDir()
 	agents := filepath.Join(home, ".agents", "skills", "pk", "SKILL.md")
 	if err := os.MkdirAll(filepath.Dir(agents), 0o755); err != nil {
@@ -368,6 +547,18 @@ func TestUnsetHomeFailsBeforeInstall(t *testing.T) {
 		}
 	} else if !os.IsNotExist(err) {
 		t.Fatal(err)
+	}
+}
+
+// skipWithoutPOSIXDAC skips when directory mode bits may not gate writes.
+// These tests assume POSIX DAC on Linux and macOS; euid 0 bypasses that check.
+func skipWithoutPOSIXDAC(t *testing.T, op string) {
+	t.Helper()
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip(op + " depends on POSIX DAC directory modes, which this test assumes on Linux and macOS")
+	}
+	if os.Geteuid() == 0 {
+		t.Skip(op + " depends on DAC, which euid 0 bypasses")
 	}
 }
 
@@ -483,7 +674,18 @@ func writeStub(t *testing.T) string {
 
 func runInstall(t *testing.T, env []string) (string, string, int) {
 	t.Helper()
-	cmd := exec.Command("sh", scriptPath(t))
+	return runCmd(t, exec.Command("sh", scriptPath(t)), env)
+}
+
+func runJustInstall(t *testing.T, env []string) (string, string, int) {
+	t.Helper()
+	cmd := exec.Command("just", "install")
+	cmd.Dir = repoRoot(t)
+	return runCmd(t, cmd, env)
+}
+
+func runCmd(t *testing.T, cmd *exec.Cmd, env []string) (string, string, int) {
+	t.Helper()
 	cmd.Env = env
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
@@ -502,11 +704,40 @@ func runInstall(t *testing.T, env []string) (string, string, int) {
 
 func scriptPath(t *testing.T) string {
 	t.Helper()
+	return filepath.Join(repoRoot(t), "install.sh")
+}
+
+func repoRoot(t *testing.T) string {
+	t.Helper()
 	_, file, _, ok := runtime.Caller(0)
 	if !ok {
 		t.Fatal("runtime.Caller failed")
 	}
-	return filepath.Clean(filepath.Join(filepath.Dir(file), "..", "..", "install.sh"))
+	return filepath.Clean(filepath.Join(filepath.Dir(file), "..", ".."))
+}
+
+func unlockTreeBody(t *testing.T, src string) string {
+	t.Helper()
+	var body []string
+	in := false
+	for _, line := range strings.Split(src, "\n") {
+		trim := strings.TrimSpace(line)
+		if !in {
+			if trim == "unlock_tree() {" {
+				in = true
+			}
+			continue
+		}
+		if trim == "}" {
+			if len(body) == 0 {
+				t.Fatal("unlock_tree is empty")
+			}
+			return strings.Join(body, "\n")
+		}
+		body = append(body, trim)
+	}
+	t.Fatal("unlock_tree is missing or unterminated")
+	return ""
 }
 
 func mustRead(t *testing.T, path string) string {
