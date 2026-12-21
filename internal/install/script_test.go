@@ -349,6 +349,14 @@ func TestJustInstallReplacesAReadOnlySkill(t *testing.T) {
 	}
 }
 
+func TestUnlockTreeHelpersStayIdentical(t *testing.T) {
+	script := unlockTreeBody(t, mustRead(t, scriptPath(t)))
+	recipe := unlockTreeBody(t, mustRead(t, filepath.Join(repoRoot(t), "justfile")))
+	if script != recipe {
+		t.Fatalf("install.sh unlock_tree =\n%s\njustfile unlock_tree =\n%s", script, recipe)
+	}
+}
+
 func TestInstallRemovesAReadOnlyLeftoverStage(t *testing.T) {
 	skipWithoutPOSIXDAC(t, "read-only directory removal")
 	home := t.TempDir()
@@ -706,6 +714,30 @@ func repoRoot(t *testing.T) string {
 		t.Fatal("runtime.Caller failed")
 	}
 	return filepath.Clean(filepath.Join(filepath.Dir(file), "..", ".."))
+}
+
+func unlockTreeBody(t *testing.T, src string) string {
+	t.Helper()
+	var body []string
+	in := false
+	for _, line := range strings.Split(src, "\n") {
+		trim := strings.TrimSpace(line)
+		if !in {
+			if trim == "unlock_tree() {" {
+				in = true
+			}
+			continue
+		}
+		if trim == "}" {
+			if len(body) == 0 {
+				t.Fatal("unlock_tree is empty")
+			}
+			return strings.Join(body, "\n")
+		}
+		body = append(body, trim)
+	}
+	t.Fatal("unlock_tree is missing or unterminated")
+	return ""
 }
 
 func mustRead(t *testing.T, path string) string {

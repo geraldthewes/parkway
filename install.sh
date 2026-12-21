@@ -66,6 +66,7 @@ go_at_least_1275() {
 # unlock_tree adds owner write permission to a real directory tree.
 # Go module cache files are read-only, and cp -R keeps those modes.
 # A symlink is left alone so chmod does not follow it.
+# Keep this helper identical to unlock_tree in the justfile install recipe.
 unlock_tree() {
   if [ -d "$1" ] && [ ! -L "$1" ]; then
     chmod -R u+w "$1" || return 1
