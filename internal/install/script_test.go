@@ -218,6 +218,43 @@ func TestRerunReplacesTheSkillDirectory(t *testing.T) {
 	assertSymlink(t, claude, agents)
 }
 
+func TestInstallReplacesAClaudeSymlink(t *testing.T) {
+	home := t.TempDir()
+	gobin := filepath.Join(t.TempDir(), "gobin")
+	mod := writeModuleSkill(t, skillBody)
+	side := filepath.Join(t.TempDir(), "side")
+	if err := os.MkdirAll(side, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	marker := filepath.Join(side, "keep.md")
+	if err := os.WriteFile(marker, []byte("keep\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	claude := filepath.Join(home, ".claude", "skills", "pk")
+	if err := os.MkdirAll(filepath.Dir(claude), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(side, claude); err != nil {
+		t.Fatal(err)
+	}
+
+	log := filepath.Join(t.TempDir(), "go.log")
+	stdout, stderr, code := runInstall(t, scriptEnv(t, home, log, "go version go1.27.5 linux/amd64", gobin, "", mod))
+	if code != 0 || stderr != "" {
+		t.Fatalf("exit=%d stderr=%q\nstdout:\n%s", code, stderr, stdout)
+	}
+	agents := filepath.Join(home, ".agents", "skills", "pk")
+	assertRealDir(t, agents)
+	if got := mustRead(t, filepath.Join(agents, "SKILL.md")); got != skillBody {
+		t.Fatalf("skill = %q, want %q", got, skillBody)
+	}
+	assertSymlink(t, claude, agents)
+	assertRealDir(t, side)
+	if got := mustRead(t, marker); got != "keep\n" {
+		t.Fatalf("%s = %q, want %q", marker, got, "keep\n")
+	}
+}
+
 func TestRerunReplacesAReadOnlyModuleSkill(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("read-only directory removal depends on DAC, which euid 0 bypasses")
