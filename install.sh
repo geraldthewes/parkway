@@ -63,6 +63,16 @@ go_at_least_1275() {
   return 0
 }
 
+# unlock_tree adds owner write permission to a real directory tree.
+# Go module cache files are read-only, and cp -R keeps those modes.
+# A symlink is left alone so chmod does not follow it.
+unlock_tree() {
+  if [ -d "$1" ] && [ ! -L "$1" ]; then
+    chmod -R u+w "$1" || return 1
+  fi
+  return 0
+}
+
 # json_string prints the first JSON string value of key $1 in $info.
 json_string() {
   key=$1
@@ -181,17 +191,33 @@ mkdir -p "${HOME}/.agents/skills" "${HOME}/.claude/skills" || {
   printf '%s\n' "$skill_fail" >&2
   exit 1
 }
+unlock_tree "$stage" || {
+  printf '%s\n' "$skill_fail" >&2
+  exit 1
+}
 rm -rf "$stage" || {
   printf '%s\n' "$skill_fail" >&2
   exit 1
 }
 if ! cp -R "$src" "$stage"; then
+  unlock_tree "$stage" || {
+    printf '%s\n' "$skill_fail" >&2
+    exit 1
+  }
   rm -rf "$stage"
   printf '%s\n' "$skill_fail" >&2
   exit 1
 fi
+if ! unlock_tree "$stage"; then
+  printf '%s\n' "$skill_fail" >&2
+  exit 1
+fi
 if [ -e "$agents" ] || [ -L "$agents" ]; then
-  if ! rm -rf "$agents"; then
+  if ! unlock_tree "$agents" || ! rm -rf "$agents"; then
+    unlock_tree "$stage" || {
+      printf '%s\n' "$skill_fail" >&2
+      exit 1
+    }
     rm -rf "$stage"
     printf '%s\n' "$skill_fail" >&2
     exit 1

@@ -218,6 +218,39 @@ func TestRerunReplacesTheSkillDirectory(t *testing.T) {
 	assertSymlink(t, claude, agents)
 }
 
+func TestRerunReplacesAReadOnlyModuleSkill(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("read-only directory removal depends on DAC, which euid 0 bypasses")
+	}
+	home := t.TempDir()
+	t.Cleanup(func() { makeTreeWritable(home) })
+	gobin := filepath.Join(t.TempDir(), "gobin")
+	mod := writeModuleSkill(t, "one\n")
+	makeModuleSkillReadOnly(t, mod)
+
+	log := filepath.Join(t.TempDir(), "go.log")
+	stdout, stderr, code := runInstall(t, scriptEnv(t, home, log, "go version go1.27.5 linux/amd64", gobin, "", mod))
+	if code != 0 || stderr != "" {
+		t.Fatalf("first exit=%d stderr=%q\nstdout:\n%s", code, stderr, stdout)
+	}
+	agents := filepath.Join(home, ".agents", "skills", "pk")
+	claude := filepath.Join(home, ".claude", "skills", "pk")
+	if mustRead(t, filepath.Join(agents, "SKILL.md")) != "one\n" {
+		t.Fatal("first skill content")
+	}
+
+	replaceModuleSkill(t, mod, "two\n")
+	makeModuleSkillReadOnly(t, mod)
+	stdout, stderr, code = runInstall(t, scriptEnv(t, home, log, "go version go1.27.5 linux/amd64", gobin, "", mod))
+	if code != 0 || stderr != "" {
+		t.Fatalf("second exit=%d stderr=%q\nstdout:\n%s", code, stderr, stdout)
+	}
+	if mustRead(t, filepath.Join(agents, "SKILL.md")) != "two\n" {
+		t.Fatal("skill was not replaced")
+	}
+	assertSymlink(t, claude, agents)
+}
+
 func TestGoInstallFailureLeavesTheSkill(t *testing.T) {
 	home := t.TempDir()
 	agents := filepath.Join(home, ".agents", "skills", "pk", "SKILL.md")
@@ -395,6 +428,47 @@ func writeModuleSkill(t *testing.T, body string) string {
 		t.Fatal(err)
 	}
 	return mod
+}
+
+func moduleSkillDir(mod string) string {
+	return filepath.Join(mod, ".agents", "skills", "pk")
+}
+
+func makeTreeWritable(root string) {
+	_ = filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			return nil
+		}
+		_ = os.Chmod(path, 0o755)
+		return nil
+	})
+}
+
+func makeModuleSkillReadOnly(t *testing.T, mod string) {
+	t.Helper()
+	root := moduleSkillDir(mod)
+	t.Cleanup(func() { makeTreeWritable(root) })
+	err := filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		if info.IsDir() {
+			return os.Chmod(path, 0o555)
+		}
+		return os.Chmod(path, 0o444)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func replaceModuleSkill(t *testing.T, mod, body string) {
+	t.Helper()
+	root := moduleSkillDir(mod)
+	makeTreeWritable(root)
+	if err := os.WriteFile(filepath.Join(root, "SKILL.md"), []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func writeStub(t *testing.T) string {
