@@ -303,6 +303,52 @@ func TestRerunReplacesAReadOnlyModuleSkill(t *testing.T) {
 	assertSymlink(t, claude, agents)
 }
 
+func TestJustInstallReplacesAReadOnlySkill(t *testing.T) {
+	skipWithoutPOSIXDAC(t, "read-only directory removal")
+	if _, err := exec.LookPath("just"); err != nil {
+		t.Fatal("just is required to cover the justfile install recipe")
+	}
+	home := t.TempDir()
+	t.Cleanup(func() { makeTreeWritable(home) })
+
+	agents := filepath.Join(home, ".agents", "skills", "pk")
+	if err := os.MkdirAll(agents, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	skill := filepath.Join(agents, "SKILL.md")
+	if err := os.WriteFile(skill, []byte("old\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(skill, 0o444); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(agents, 0o555); err != nil {
+		t.Fatal(err)
+	}
+
+	log := filepath.Join(t.TempDir(), "go.log")
+	stub := writeStub(t)
+	stdout, stderr, code := runJustInstall(t, []string{
+		"PATH=" + stub + ":/usr/bin:/bin",
+		"HOME=" + home,
+		"GO_LOG=" + log,
+	})
+	if code != 0 {
+		t.Fatalf("exit=%d stderr=%q\nstdout:\n%s", code, stderr, stdout)
+	}
+	want := mustRead(t, filepath.Join(repoRoot(t), ".agents", "skills", "pk", "SKILL.md"))
+	if got := mustRead(t, skill); got != want {
+		t.Fatalf("%s = %q, want %q", skill, got, want)
+	}
+	assertRealDir(t, agents)
+	assertSymlink(t, filepath.Join(home, ".claude", "skills", "pk"), agents)
+	assertAbsent(t, filepath.Join(home, ".agents", "skills", ".pk.new"))
+	recorded := mustRead(t, log)
+	if !strings.Contains(recorded, "invoke install ./cmd/pk cgo=0") {
+		t.Fatalf("just install did not run the local go install:\n%s", recorded)
+	}
+}
+
 func TestInstallRemovesAReadOnlyLeftoverStage(t *testing.T) {
 	skipWithoutPOSIXDAC(t, "read-only directory removal")
 	home := t.TempDir()
@@ -620,7 +666,18 @@ func writeStub(t *testing.T) string {
 
 func runInstall(t *testing.T, env []string) (string, string, int) {
 	t.Helper()
-	cmd := exec.Command("sh", scriptPath(t))
+	return runCmd(t, exec.Command("sh", scriptPath(t)), env)
+}
+
+func runJustInstall(t *testing.T, env []string) (string, string, int) {
+	t.Helper()
+	cmd := exec.Command("just", "install")
+	cmd.Dir = repoRoot(t)
+	return runCmd(t, cmd, env)
+}
+
+func runCmd(t *testing.T, cmd *exec.Cmd, env []string) (string, string, int) {
+	t.Helper()
 	cmd.Env = env
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
@@ -639,11 +696,16 @@ func runInstall(t *testing.T, env []string) (string, string, int) {
 
 func scriptPath(t *testing.T) string {
 	t.Helper()
+	return filepath.Join(repoRoot(t), "install.sh")
+}
+
+func repoRoot(t *testing.T) string {
+	t.Helper()
 	_, file, _, ok := runtime.Caller(0)
 	if !ok {
 		t.Fatal("runtime.Caller failed")
 	}
-	return filepath.Clean(filepath.Join(filepath.Dir(file), "..", "..", "install.sh"))
+	return filepath.Clean(filepath.Join(filepath.Dir(file), "..", ".."))
 }
 
 func mustRead(t *testing.T, path string) string {
