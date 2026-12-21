@@ -72,6 +72,7 @@ func TestParseIDRejectsInvalidIDs(t *testing.T) {
 		"jobforge-0001",
 		"jobforge-1",
 		"1forge-k7m2qx4p-retry",
+		"jobforge-k7m2qx4p-" + strings.Repeat("a", 49),
 	}
 	for _, id := range cases {
 		t.Run(id, func(t *testing.T) {
