@@ -145,7 +145,7 @@ func TestSearchMatchesTitleIgnoringCase(t *testing.T) {
 	stdout, stderr, code := runPK(t, home, "search", "STORM")
 	const want = "jobforge-00000001-ticket  open  high  -  Worker retry storm when queue broker hiccups\n"
 	if code != 0 || stderr != "" || stdout != want {
-		t.Fatalf("stdout = %q exit %d\n%s", stdout, code, stderr)
+		t.Fatalf("stdout = %q\nwant %q exit %d\n%s", stdout, want, code, stderr)
 	}
 	stdout, stderr, code = runPK(t, home, "search", "absent")
 	if code != 0 || stderr != "" || stdout != "" {

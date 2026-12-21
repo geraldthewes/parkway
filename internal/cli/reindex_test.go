@@ -32,7 +32,7 @@ func TestReindexReportsTicketAndRepoCounts(t *testing.T) {
 		t.Fatalf("stderr = %q, want empty", stderr)
 	}
 	if stdout != "tickets: 1\nrepos: 1\n" {
-		t.Fatalf("stdout = %q", stdout)
+		t.Fatalf("stdout = %q, want %q", stdout, "tickets: 1\nrepos: 1\n")
 	}
 	if got := indexTitles(t, home); len(got) != 1 || got["jobforge-00000001-ticket"] != "Retry storm" {
 		t.Fatalf("index = %+v", got)
