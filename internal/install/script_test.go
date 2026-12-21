@@ -272,9 +272,7 @@ func TestInstallReplacesAClaudeSymlink(t *testing.T) {
 }
 
 func TestRerunReplacesAReadOnlyModuleSkill(t *testing.T) {
-	if os.Geteuid() == 0 {
-		t.Skip("read-only directory removal depends on DAC, which euid 0 bypasses")
-	}
+	skipWithoutPOSIXDAC(t, "read-only directory removal")
 	home := t.TempDir()
 	t.Cleanup(func() { makeTreeWritable(home) })
 	gobin := filepath.Join(t.TempDir(), "gobin")
@@ -305,9 +303,7 @@ func TestRerunReplacesAReadOnlyModuleSkill(t *testing.T) {
 }
 
 func TestInstallRemovesAReadOnlyLeftoverStage(t *testing.T) {
-	if os.Geteuid() == 0 {
-		t.Skip("read-only directory removal depends on DAC, which euid 0 bypasses")
-	}
+	skipWithoutPOSIXDAC(t, "read-only directory removal")
 	home := t.TempDir()
 	t.Cleanup(func() { makeTreeWritable(home) })
 	agents := filepath.Join(home, ".agents", "skills", "pk")
@@ -346,9 +342,7 @@ func TestInstallRemovesAReadOnlyLeftoverStage(t *testing.T) {
 }
 
 func TestCopyFailureCleansTheStageAndKeepsTheSkill(t *testing.T) {
-	if os.Geteuid() == 0 {
-		t.Skip("copy denial depends on DAC, which euid 0 bypasses")
-	}
+	skipWithoutPOSIXDAC(t, "copy denial")
 	home := t.TempDir()
 	t.Cleanup(func() { makeTreeWritable(home) })
 	agents := filepath.Join(home, ".agents", "skills", "pk", "SKILL.md")
@@ -407,9 +401,7 @@ func TestGoInstallFailureLeavesTheSkill(t *testing.T) {
 }
 
 func TestSkillWriteFailureReportsTheBinary(t *testing.T) {
-	if os.Geteuid() == 0 {
-		t.Skip("write denial depends on DAC, which euid 0 bypasses")
-	}
+	skipWithoutPOSIXDAC(t, "write denial")
 	home := t.TempDir()
 	agents := filepath.Join(home, ".agents", "skills", "pk", "SKILL.md")
 	if err := os.MkdirAll(filepath.Dir(agents), 0o755); err != nil {
@@ -500,6 +492,18 @@ func TestUnsetHomeFailsBeforeInstall(t *testing.T) {
 		}
 	} else if !os.IsNotExist(err) {
 		t.Fatal(err)
+	}
+}
+
+// skipWithoutPOSIXDAC skips when directory mode bits may not gate writes.
+// These tests assume POSIX DAC on Linux and macOS; euid 0 bypasses that check.
+func skipWithoutPOSIXDAC(t *testing.T, op string) {
+	t.Helper()
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip(op + " depends on POSIX DAC directory modes, which this test assumes on Linux and macOS")
+	}
+	if os.Geteuid() == 0 {
+		t.Skip(op + " depends on DAC, which euid 0 bypasses")
 	}
 }
 
