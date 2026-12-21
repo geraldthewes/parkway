@@ -119,7 +119,7 @@ A **Ticket id** is `{repo}-{suffix}-{slug}`. The first hyphen is the **Repo** bo
 
 The **Suffix** is 8 characters from Crockford base32 (`0-9` and `a-z` without `i`, `l`, `o`, `u`), drawn from `crypto/rand`. If that id is already in the **Op log**, or that file already exists, mint another suffix. Eight failures is an error.
 
-The **Slug** is taken from the title at creation: NFKD, drop combining marks, drop apostrophes, lowercase, turn other non-alphanumeric runs into one hyphen, trim hyphens, and cut to 48 characters on a hyphen when the cut lands inside a word. An empty slug is `ticket`. `pk update --title` does not change the id or the file name.
+The **Slug** is taken from the title at creation: NFKD, drop combining marks, drop apostrophes, lowercase, turn other non-alphanumeric runs into one hyphen, trim hyphens, and cut to 32 characters on a hyphen when the cut lands inside a word. Readers accept a **Slug** of up to 48 characters. An empty slug is `ticket`. `pk update --title` does not change the id or the file name.
 
 Commands require that full id. `jobforge-1` and `jobforge-0001` are invalid. There is no sequence and no alias.
 
@@ -365,10 +365,10 @@ Default statuses are `open` and `in-progress`. Repeatable `--status` replaces th
 
 Order by `updated_at` descending, then by **Ticket id** byte order ascending.
 
-Human line, tab-separated: id, status, priority, type, title. Priority and type are `-` when unset:
+Human lines pad **Ticket id**, status, priority, and **Type** to the longest value in that result, with two spaces between columns. Title is last and unpadded. Priority and **Type** are `-` when unset. There is no header. An empty result prints nothing. A TTY and a pipe print the same bytes:
 
 ```text
-jobforge-k7m2qx4p-worker-retry-storm-when-queue-broker-hiccups	open	high	fix	Worker retry storm when queue broker hiccups
+jobforge-k7m2qx4p-worker-retry-storm-when-queue-broker-hiccups  open  high  fix  Worker retry storm when queue broker hiccups
 ```
 
 JSON `data`:

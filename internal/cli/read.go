@@ -59,7 +59,12 @@ func runList(args []string, env []string, stdout, stderr io.Writer, asJSON bool)
 }
 
 func writeListed(stdout io.Writer, listed []index.Listed) {
-	for _, item := range listed {
+	type row struct {
+		id, status, priority, typ, title string
+	}
+	rows := make([]row, len(listed))
+	var idWidth, statusWidth, priorityWidth, typeWidth int
+	for i, item := range listed {
 		priority := item.Priority
 		if priority == "" {
 			priority = "-"
@@ -68,7 +73,22 @@ func writeListed(stdout io.Writer, listed []index.Listed) {
 		if typ == "" {
 			typ = "-"
 		}
-		fmt.Fprintf(stdout, "%s\t%s\t%s\t%s\t%s\n", item.ID, item.Status, priority, typ, item.Title)
+		rows[i] = row{item.ID, item.Status, priority, typ, item.Title}
+		if n := len(item.ID); n > idWidth {
+			idWidth = n
+		}
+		if n := len(item.Status); n > statusWidth {
+			statusWidth = n
+		}
+		if n := len(priority); n > priorityWidth {
+			priorityWidth = n
+		}
+		if n := len(typ); n > typeWidth {
+			typeWidth = n
+		}
+	}
+	for _, item := range rows {
+		fmt.Fprintf(stdout, "%-*s  %-*s  %-*s  %-*s  %s\n", idWidth, item.id, statusWidth, item.status, priorityWidth, item.priority, typeWidth, item.typ, item.title)
 	}
 }
 

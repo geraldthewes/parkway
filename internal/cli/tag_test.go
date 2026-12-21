@@ -407,7 +407,7 @@ func TestTagDeleteRefusesLiveTicketsAndKeepsOldSpellings(t *testing.T) {
 		t.Fatalf("list after delete = %q exit %d\n%s", stdout, code, stderr)
 	}
 	stdout, stderr, code = runPK(t, home, "list", "jobforge", "--status", "completed", "--tag", "queues")
-	if code != 0 || stderr != "" || !strings.Contains(stdout, id+"\tcompleted\t") {
+	if code != 0 || stderr != "" || !strings.Contains(stdout, id+"  completed  ") {
 		t.Fatalf("completed list = %q exit %d\n%s", stdout, code, stderr)
 	}
 	if tags := showTicket(t, home, id).Tags; len(tags) != 1 || tags[0] != "queues" {
@@ -429,7 +429,7 @@ func TestTagDeleteRefusesLiveTicketsAndKeepsOldSpellings(t *testing.T) {
 		t.Fatalf("second delete stdout %q exit %d\n%s", stdout, code, stderr)
 	}
 	stdout, stderr, code = runPK(t, home, "list", "jobforge", "--tag", "queues")
-	if code != 0 || !strings.Contains(stdout, id+"\topen\t") {
+	if code != 0 || !strings.Contains(stdout, id+"  open  ") {
 		t.Fatalf("open list = %q exit %d\n%s", stdout, code, stderr)
 	}
 }
@@ -516,6 +516,7 @@ func TestUpdateAddTagOnATerminal(t *testing.T) {
 		t.Fatal("no appended an op")
 	}
 
+	updates := countKind(readOps(t, home), "update")
 	master, slave = openPTY(t)
 	stdout, stderr, code = runAnswered(t, home, master, slave, "yes\n", "update", id, "--add-tag", "queues")
 	if code != 0 || stderr != "Do you want to create new tag queues yes/no\n" || stdout != id+"\n" {
@@ -527,6 +528,9 @@ func TestUpdateAddTagOnATerminal(t *testing.T) {
 	}
 	if countKind(readOps(t, home), "tag_create") != 1 {
 		t.Fatal("yes did not append one tag_create")
+	}
+	if gotUpdates := countKind(readOps(t, home), "update"); gotUpdates != updates+1 {
+		t.Fatalf("update ops = %d, want %d", gotUpdates, updates+1)
 	}
 
 	master, slave = openPTY(t)
@@ -924,7 +928,7 @@ func TestReindexRebuildsTagsAndDoesNotInventThem(t *testing.T) {
 		t.Fatalf("list after reindex = %q exit %d\n%s", stdout, code, stderr)
 	}
 	stdout, stderr, code = runPK(t, home, "list", "jobforge", "--tag", "queue")
-	if code != 0 || !strings.Contains(stdout, id+"\t") {
+	if code != 0 || !strings.Contains(stdout, id+"  ") {
 		t.Fatalf("ticket list = %q exit %d\n%s", stdout, code, stderr)
 	}
 	if _, stderr, code := runPK(t, home, "tag", "create", "jobforge", "kept"); code != 0 {

@@ -431,6 +431,17 @@ func TestNewJSONShowObject(t *testing.T) {
 	}
 }
 
+func TestNewCutsSlugTo32(t *testing.T) {
+	outsideCheckout(t)
+	home := filepath.Join(t.TempDir(), "parkway")
+	addJobforge(t, home)
+	stdout, stderr, code := runPK(t, home, "new", "jobforge", "alpha beta gamma delta epsilon zeta eta theta iota")
+	if code != 0 || stderr != "" {
+		t.Fatalf("stdout %q exit %d\n%s", stdout, code, stderr)
+	}
+	printedID(t, stdout, "alpha-beta-gamma-delta-epsilon")
+}
+
 func TestNewFreezesTheSlug(t *testing.T) {
 	outsideCheckout(t)
 	home := filepath.Join(t.TempDir(), "parkway")

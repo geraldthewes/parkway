@@ -27,10 +27,13 @@ func Slug(title string) string {
 		}
 	}
 	s := strings.Trim(b.String(), "-")
-	if len(s) > 48 {
-		s = s[:48]
-		if i := strings.LastIndexByte(s, '-'); i > 0 {
-			s = s[:i]
+	if len(s) > 32 {
+		next := s[32]
+		s = s[:32]
+		if next >= 'a' && next <= 'z' || next >= '0' && next <= '9' {
+			if i := strings.LastIndexByte(s, '-'); i > 0 {
+				s = s[:i]
+			}
 		}
 		s = strings.Trim(s, "-")
 	}

@@ -57,7 +57,11 @@ func BenchmarkListShowUpdateSearch(b *testing.B) {
 	i := 0
 	for b.Loop() {
 		listed := run("list", "jobforge")
-		if line := last + "\topen\t-\t-\tTicket\n"; !strings.Contains(listed, line) {
+		openStatus := "open"
+		if i%2 == 1 {
+			openStatus = "open       "
+		}
+		if line := last + "  " + openStatus + "  -  -  Ticket\n"; !strings.Contains(listed, line) {
 			b.Fatalf("list(%q) did not include %s\ngot %s\nwant %s", "jobforge", last, listed, line)
 		}
 		shown := run("show", first)
@@ -72,7 +76,7 @@ func BenchmarkListShowUpdateSearch(b *testing.B) {
 			b.Fatalf("update = %q", id)
 		}
 		found := run("search", "retry storm")
-		want := first + "\t" + status + "\t-\t-\tRetry storm\n"
+		want := first + "  " + status + "  -  -  Retry storm\n"
 		if found != want {
 			b.Fatalf("search = %q", found)
 		}

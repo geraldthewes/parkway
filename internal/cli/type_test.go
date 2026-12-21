@@ -172,15 +172,15 @@ func TestListFiltersType(t *testing.T) {
 	if code != 0 || stderr != "" {
 		t.Fatalf("list exit %d\n%s", code, stderr)
 	}
-	if !strings.Contains(stdout, fixID+"\topen\t-\tfix\tRetry storm\n") {
+	if !strings.Contains(stdout, fixID+strings.Repeat(" ", len(plainID)-len(fixID))+"  open  -  fix  Retry storm\n") {
 		t.Fatalf("list = %q", stdout)
 	}
-	if !strings.Contains(stdout, plainID+"\topen\t-\t-\tWrite the notes\n") {
+	if !strings.Contains(stdout, plainID+"  open  -  -    Write the notes\n") {
 		t.Fatalf("list = %q", stdout)
 	}
 
 	stdout, stderr, code = runPK(t, home, "list", "jobforge", "--type", "FIX")
-	if code != 0 || stderr != "" || stdout != fixID+"\topen\t-\tfix\tRetry storm\n" {
+	if code != 0 || stderr != "" || stdout != fixID+"  open  -  fix  Retry storm\n" {
 		t.Fatalf("filter stdout %q exit %d\n%s", stdout, code, stderr)
 	}
 	stdout, stderr, code = runPK(t, home, "list", "jobforge", "--tag", "fix")
@@ -211,7 +211,7 @@ func TestSearchFiltersTypeAndIgnoresItInTheQuery(t *testing.T) {
 		t.Fatalf("text search stdout %q exit %d\n%s", stdout, code, stderr)
 	}
 	stdout, stderr, code = runPK(t, home, "search", "storm", "--type", "PERF")
-	if code != 0 || stderr != "" || stdout != id+"\topen\t-\tperf\tRetry storm\n" {
+	if code != 0 || stderr != "" || stdout != id+"  open  -  perf  Retry storm\n" {
 		t.Fatalf("typed search stdout %q exit %d\n%s", stdout, code, stderr)
 	}
 	stdout, stderr, code = runPK(t, home, "search", "storm", "--type", "fix")

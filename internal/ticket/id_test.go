@@ -72,6 +72,7 @@ func TestParseIDRejectsInvalidIDs(t *testing.T) {
 		"jobforge-0001",
 		"jobforge-1",
 		"1forge-k7m2qx4p-retry",
+		"jobforge-k7m2qx4p-" + strings.Repeat("a", 49),
 	}
 	for _, id := range cases {
 		t.Run(id, func(t *testing.T) {
@@ -89,17 +90,18 @@ func TestSlugSpelling(t *testing.T) {
 		want  string
 	}{
 		{title: "Retry storm", want: "retry-storm"},
-		{title: "Worker retry storm when queue broker hiccups", want: "worker-retry-storm-when-queue-broker-hiccups"},
+		{title: "Worker retry storm when queue broker hiccups", want: "worker-retry-storm-when-queue"},
 		{title: "Fix the API!", want: "fix-the-api"},
 		{title: "Don't stop", want: "dont-stop"},
 		{title: "Réessayer", want: "reessayer"},
 		{title: "rock & roll", want: "rock-roll"},
 		{title: "???", want: "ticket"},
 		{title: "C++", want: "c"},
-		{title: "alpha beta gamma delta epsilon zeta eta theta iota", want: "alpha-beta-gamma-delta-epsilon-zeta-eta-theta"},
-		{title: strings.Repeat("a", 48), want: strings.Repeat("a", 48)},
-		{title: strings.Repeat("b", 49), want: strings.Repeat("b", 48)},
-		{title: "ab " + strings.Repeat("a", 44) + " zzz", want: "ab-" + strings.Repeat("a", 44)},
+		{title: "alpha beta gamma delta epsilon zeta eta theta iota", want: "alpha-beta-gamma-delta-epsilon"},
+		{title: strings.Repeat("a", 32), want: strings.Repeat("a", 32)},
+		{title: strings.Repeat("b", 33), want: strings.Repeat("b", 32)},
+		{title: "ab " + strings.Repeat("a", 28) + " zzz", want: "ab-" + strings.Repeat("a", 28)},
+		{title: "ab " + strings.Repeat("a", 29) + " zzz", want: "ab-" + strings.Repeat("a", 29)},
 	}
 	for _, tc := range cases {
 		t.Run(tc.title, func(t *testing.T) {
@@ -128,8 +130,8 @@ func FuzzSlug(f *testing.F) {
 	}
 	f.Fuzz(func(t *testing.T, title string) {
 		got := ticket.Slug(title)
-		if got != "ticket" && (got == "" || len(got) > 48) {
-			t.Fatalf("Slug(%q) = %q (%d), want length <= 48 or ticket", title, got, len(got))
+		if got != "ticket" && (got == "" || len(got) > 32) {
+			t.Fatalf("Slug(%q) = %q (%d), want length <= 32 or ticket", title, got, len(got))
 		}
 		if strings.HasPrefix(got, "-") || strings.HasSuffix(got, "-") || strings.Contains(got, "--") {
 			t.Fatalf("Slug(%q) = %q, want no leading, trailing, or doubled hyphens", title, got)
