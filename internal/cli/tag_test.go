@@ -516,6 +516,7 @@ func TestUpdateAddTagOnATerminal(t *testing.T) {
 		t.Fatal("no appended an op")
 	}
 
+	updates := countKind(readOps(t, home), "update")
 	master, slave = openPTY(t)
 	stdout, stderr, code = runAnswered(t, home, master, slave, "yes\n", "update", id, "--add-tag", "queues")
 	if code != 0 || stderr != "Do you want to create new tag queues yes/no\n" || stdout != id+"\n" {
@@ -527,6 +528,9 @@ func TestUpdateAddTagOnATerminal(t *testing.T) {
 	}
 	if countKind(readOps(t, home), "tag_create") != 1 {
 		t.Fatal("yes did not append one tag_create")
+	}
+	if gotUpdates := countKind(readOps(t, home), "update"); gotUpdates != updates+1 {
+		t.Fatalf("update ops = %d, want %d", gotUpdates, updates+1)
 	}
 
 	master, slave = openPTY(t)

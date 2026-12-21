@@ -72,6 +72,7 @@ func TestParseIDRejectsInvalidIDs(t *testing.T) {
 		"jobforge-0001",
 		"jobforge-1",
 		"1forge-k7m2qx4p-retry",
+		"jobforge-k7m2qx4p-" + strings.Repeat("a", 49),
 	}
 	for _, id := range cases {
 		t.Run(id, func(t *testing.T) {
@@ -100,6 +101,7 @@ func TestSlugSpelling(t *testing.T) {
 		{title: strings.Repeat("a", 32), want: strings.Repeat("a", 32)},
 		{title: strings.Repeat("b", 33), want: strings.Repeat("b", 32)},
 		{title: "ab " + strings.Repeat("a", 28) + " zzz", want: "ab-" + strings.Repeat("a", 28)},
+		{title: "ab " + strings.Repeat("a", 29) + " zzz", want: "ab-" + strings.Repeat("a", 29)},
 	}
 	for _, tc := range cases {
 		t.Run(tc.title, func(t *testing.T) {

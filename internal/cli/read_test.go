@@ -476,18 +476,15 @@ func TestListAlignsColumnsWhenIDsAndStatusesDiffer(t *testing.T) {
 	})
 	writeTicket(t, home, ticketDoc{
 		ID: "jobforge-00000001-a", Repo: "jobforge", Title: "C++",
-		Status: "in-progress", Priority: "critical",
+		Status: "in-progress", Priority: "critical", Type: "refactor",
 		CreatedAt: stamp, UpdatedAt: "2026-12-10T12:00:00Z", Body: "x\n",
 	})
-	if _, stderr, code := runPK(t, home, "update", "jobforge-00000001-a", "--type", "refactor"); code != 0 {
-		t.Fatalf("set type: exit %d\n%s", code, stderr)
-	}
 	stdout, stderr, code := runPK(t, home, "list", "jobforge")
 	if code != 0 || stderr != "" {
 		t.Fatalf("exit %d\n%s", code, stderr)
 	}
-	want := "jobforge-00000001-a                                                 in-progress  critical  refactor  C++\n" +
-		"jobforge-00000002-" + longSlug + "  open         -         -         Long\n"
+	want := "jobforge-00000002-" + longSlug + "  open         -         -         Long\n" +
+		"jobforge-00000001-a                                                 in-progress  critical  refactor  C++\n"
 	if stdout != want {
 		t.Fatalf("stdout = %q\nwant %q", stdout, want)
 	}
@@ -1217,6 +1214,7 @@ type ticketDoc struct {
 	Title       string
 	Status      string
 	Priority    string
+	Type        string
 	Tags        []string
 	Branch      string
 	ExternalID  string
@@ -1239,6 +1237,7 @@ func writeTicket(t *testing.T, home string, doc ticketDoc) string {
 		Title:       doc.Title,
 		Status:      doc.Status,
 		Priority:    doc.Priority,
+		Type:        doc.Type,
 		Tags:        doc.Tags,
 		Branch:      doc.Branch,
 		ExternalID:  doc.ExternalID,
@@ -1272,6 +1271,9 @@ func recordFixture(tb testing.TB, home string, doc ticketDoc) {
 	var changes []fixtureChange
 	if doc.Priority != "" {
 		changes = append(changes, fixtureChange{Field: "priority", Value: doc.Priority})
+	}
+	if doc.Type != "" {
+		changes = append(changes, fixtureChange{Field: "type", Value: doc.Type})
 	}
 	for _, tag := range doc.Tags {
 		changes = append(changes, fixtureChange{Field: "add_tag", Value: tag})

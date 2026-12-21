@@ -59,7 +59,7 @@ func BenchmarkListShowUpdateSearch(b *testing.B) {
 		listed := run("list", "jobforge")
 		openStatus := "open"
 		if i%2 == 1 {
-			openStatus = "open         "
+			openStatus = "open       "
 		}
 		if line := last + "  " + openStatus + "  -  -  Ticket\n"; !strings.Contains(listed, line) {
 			b.Fatalf("list(%q) did not include %s\ngot %s\nwant %s", "jobforge", last, listed, line)
